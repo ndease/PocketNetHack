@@ -681,6 +681,31 @@ int vfs_access(const char *path, int mode)
 	return vfs_stat(path, &st);
 }
 
+int vfs_fcntl(int fd, int cmd, ...)
+{
+	va_list ap;
+	void *arg;
+
+	va_start(ap, cmd);
+	arg = va_arg(ap, void *);
+	va_end(ap);
+	if (fd < FD_BASE)
+		return fcntl(fd, cmd, arg);
+	if (!fd_handle(fd))
+		return -1;
+	switch (cmd) {
+	case F_SETLK:
+	case F_SETLKW:
+		return 0;
+	case F_GETLK:
+		((struct flock *)arg)->l_type = F_UNLCK;
+		return 0;
+	default:
+		errno = EINVAL;
+		return -1;
+	}
+}
+
 int vfs_chmod(const char *path, unsigned mode)
 {
 	struct vfs_stat st;

@@ -21,6 +21,9 @@ on-screen keyboard to type a key directly. The full reference is in
 
 ## Status
 
+* ✅ **Runs on the Pocket** (December 2026): playable. A death leads to
+  the end-of-game screens and a new game, and quitting the core then
+  starting it again resumes from the idle checkpoint.
 * ✅ Plays in the **desktop simulator** (SDL2, macOS/Linux): character
   creation, the tutorial, the map at three zoom levels, menus, prompts,
   targeting, and saving.
@@ -29,7 +32,8 @@ on-screen keyboard to type a key directly. The full reference is in
   next start, without asking. The save is zlib-compressed (13 KB for a new
   game; the Pocket's save slot holds 256 KB).
 * ✅ `make ofos` builds a complete SD card tree for the Pocket.
-* ⚠️ **Not yet run on a Pocket.** What comes next is in
+* Not yet measured on the Pocket: turn speed on busy levels, and memory
+  and save size over a long game. What comes next is in
   [docs/DESIGN.md §7](docs/DESIGN.md#7-roadmap).
 
 ## Build and run the simulator

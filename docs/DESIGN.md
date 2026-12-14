@@ -12,8 +12,9 @@ musl, and gives apps a fixed 320x240 RGB565 screen, buttons and data
 slots. Apps are static ELFs built with the SDK's app.ld and of_init.c.
 PocketAngband found it the practical route, and nothing NetHack needs
 argues otherwise. Facts about the hardware come from the SDK and
-Analogue's docs. **Nothing in this port has run on a Pocket yet**, so
-speed and memory use on the device are unmeasured.
+Analogue's docs. **Checked on a Pocket** (December 2026): the game
+plays, a death leads to a new game, and the idle checkpoint survives
+quitting the core. Turn speed and memory use there are not measured yet.
 
 ## 2. Architecture
 
@@ -103,6 +104,22 @@ packed into `pocketnethack.pak` (about 1.5 MB) and mounted read-only at
   earlier builds) still loads.
 * `/user/lastname` keeps the character's name, so later starts skip the
   name prompt and resume.
+* `record`, `logfile` and `xlogfile` (the high scores and game logs) are
+  created empty in `/user` at the first start, as Unix NetHack's install
+  does; NetHack only appends to them. Their `fcntl()` record locks go to
+  `vfs_fcntl()`, which grants them (one program, one game).
+
+**Game over.** NetHack ends a finished game with `exit()` from
+`nh_terminate()`, and on the Pocket an app that exits drops to the
+openfpgaOS screen (the SDK's `of_relaunch()` is not supported there).
+`end.c` is compiled with `-Dexit=pocket_exit`: when
+`program_state.gameover` is set (death, quit, escape, ascension),
+`pocket_exit()` waits for A, commits `/user` and `longjmp()`s back into
+`main()`, which runs the start-up sequence again. NetHack 5.0 supports
+this: `early_init()` resets all its globals, and with `FREE_ALL_MEMORY`
+`nh_terminate()` has freed the finished game. The window port's
+`init_nhwindows()` drops the old game's windows and screen. Any other
+exit (after Save and quit) really exits.
 
 ## 5. Controls
 
@@ -151,10 +168,15 @@ This is a reading of the licences, not legal advice.
 
 ## 7. Roadmap
 
-1. **Run on a Pocket**: measure turn speed (Lua level generation and
-   vision are the likely costs) and heap use. Confirm that saves reach
-   the card. PocketAngband needed LTO and `-DNDEBUG`, which the build
-   already uses.
+Known NetHack 5.0.0 bug (also in its development code, December 2026):
+the count of Lua callbacks (`nhcb_counts`) is not saved, so leaving the
+tutorial in a resumed game reports "nh.callback counts are wrong /
+Program in disorder" once. Play continues; we keep NetHack unpatched.
+
+1. **Measure on the Pocket**: turn speed on busy levels (Lua level
+   generation and vision are the likely costs), heap use, and save size
+   over a long game. PocketAngband needed LTO and `-DNDEBUG`, which the
+   build already uses.
 2. **Tutorial**: NetHack 5.0 offers its tutorial by default. Check that
    its text-heavy messages read well, or set the option off in a default
    config.

@@ -89,6 +89,12 @@ FILE *vfs_fdopen(int fd, const char *mode);
 int vfs_unlink(const char *path);
 int vfs_access(const char *path, int mode);
 int vfs_chmod(const char *path, unsigned mode);
+
+/* fcntl() on a descriptor. Only one program uses the RAM file system, so
+ * record locks (F_SETLK, F_SETLKW) always succeed and F_GETLK finds none;
+ * other commands fail with EINVAL. Descriptors below the RAM file system's
+ * go to the C library's fcntl(). */
+int vfs_fcntl(int fd, int cmd, ...);
 int vfs_stat(const char *path, struct vfs_stat *st);
 int vfs_remove(const char *path);
 int vfs_rename(const char *from, const char *to);

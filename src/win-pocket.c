@@ -443,7 +443,10 @@ static const char *smart_keys(const char **label)
 		*label = st->isladder ? "Climb down" : "Descend";
 		return ">";
 	}
-	if (st && st->up) {
+	/* Not the way out of the dungeon (the up stairs on level 1): that
+	 * ends the game, so it is only offered with the Amulet. Up there,
+	 * '<' from the command list still asks, as NetHack always does. */
+	if (st && st->up && (ledger_no(&u.uz) != 1 || u.uhave.amulet)) {
 		*label = st->isladder ? "Climb up" : "Ascend";
 		return "<";
 	}
@@ -1115,8 +1118,36 @@ static void keyboard_char(void)
 
 /* --- window procs: set-up and windows ---------------------------------- */
 
+static void free_lines(struct pwin *w);
+
+char win_pocket_default_name[PL_NSIZ];
+
+void win_pocket_game_over(void)
+{
+	log_message("The game is over. Press A to start a new one.");
+	more_prompt();
+}
+
 static void pocket_init_nhwindows(int *argcp, char **argv)
 {
+	int i;
+
+	/* Called again for each new game after one ends (pocket_exit): start
+	 * from a clean screen, without the old game's windows. */
+	for (i = 0; i < MAXWIN; i++)
+		if (wins[i].used) {
+			free_lines(&wins[i]);
+			wins[i].used = FALSE;
+		}
+	memset(map, 0, sizeof map);
+	memset(status_lines, 0, sizeof status_lines);
+	log_count = log_new = 0;
+	keyq_len = 0;
+	checkpoint_moves = -1;
+	overlay = NULL;
+	menu_win = NULL;
+	frame_dirty = TRUE;
+
 	init_palette();
 	pk_rec_init(&rec);
 	set_ctx(CTX_OTHER);
@@ -1128,8 +1159,9 @@ static void pocket_init_nhwindows(int *argcp, char **argv)
 
 static void pocket_askname(void)
 {
-	char buf[PL_NSIZ] = "";
+	char buf[PL_NSIZ];
 
+	Strcpy(buf, win_pocket_default_name);
 	if (!keyboard("Who are you? (Start when done)", buf, sizeof buf, FALSE)
 	    || !*buf)
 		Strcpy(buf, "Adventurer");

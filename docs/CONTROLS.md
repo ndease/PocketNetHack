@@ -10,7 +10,7 @@ everywhere: **A** does it, **B** backs out.
 | Button | Action |
 |---|---|
 | D-pad | Move (and fight). Diagonals: press two directions together. |
-| **A** | Smart action: **Descend**/**Ascend** on stairs or a ladder, **Pick up** where there are objects, otherwise **Search**. The hint bar names it. |
+| **A** | Smart action: **Descend**/**Ascend** on stairs or a ladder, **Pick up** where there are objects, otherwise **Search**. The hint bar names it. It never takes the up stairs out of the dungeon on level 1 (that ends the game) unless you carry the Amulet; `<` from the command list still can. |
 | B + D-pad | Rush in that direction (`Shift`+direction) |
 | **X** | Actions menu: eat, quaff, read, zap, cast, apply, wear, take off, wield, put on, remove, throw, open, close, kick, pray, rest, look here, drop, drop several, swap weapons, engrave, discoveries, character overview, save and quit |
 | **Y** | Inventory (`i`) |
@@ -78,6 +78,13 @@ for **A** (or B or Start) before showing the rest.
 An on-screen keyboard: **D-pad** moves, **A** types the letter, **X**
 types a space, **B** deletes (or cancels when the line is empty), **L/R**
 shift, **Start** finishes.
+
+## When a game ends
+
+After you die (or quit, escape or ascend), NetHack's end-of-game
+questions and the high-score list appear; **B** on the first question
+skips the rest. Then **A** starts a new game: the name keyboard opens with
+your last name filled in, so Start keeps it.
 
 ## Saving
 

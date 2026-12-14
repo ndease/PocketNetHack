@@ -147,6 +147,12 @@ $(addprefix $(BUILD)/nethack/,$(NH_VFS_SRCS:.c=.o)): \
 	NH_EXTRA := -include src/vfs-redirect.h -Isrc
 $(addprefix $(BUILD)/nethack/,$(NH_VFS_SRCS:.c=.o)): src/vfs-redirect.h src/vfs.h
 
+# end.c ends the program with exit() after a game; on the Pocket that would
+# drop to the openfpgaOS screen. pocket_exit() (pocket-main.c) starts a new
+# game instead when one has ended, and exits otherwise.
+$(BUILD)/nethack/end.o: NH_EXTRA := -Dexit=pocket_exit
+$(addprefix $(BUILD)/zlib/,$(addsuffix .o,$(ZLIB_VFS))): src/vfs-redirect.h src/vfs.h
+
 $(BUILD)/nethack/%.o: $(NHSRC)/%.c $(BUILD)/include/nhlua.h
 	@mkdir -p $(dir $@)
 	@echo "  CC  $<"
@@ -244,6 +250,10 @@ OF_ELF    := $(OF_DIR)/pocketnethack.elf
 $(addprefix $(OF_DIR)/nethack/,$(NH_VFS_SRCS:.c=.o)) \
 $(addprefix $(OF_DIR)/zlib/,$(addsuffix .o,$(ZLIB_VFS))) \
 $(OF_DIR)/pocket/pocket-sys.o: OF_EXTRA := -include src/vfs-redirect.h -Isrc
+$(OF_DIR)/nethack/end.o: OF_EXTRA := -Dexit=pocket_exit
+$(addprefix $(OF_DIR)/nethack/,$(NH_VFS_SRCS:.c=.o)) \
+$(addprefix $(OF_DIR)/zlib/,$(addsuffix .o,$(ZLIB_VFS))): \
+	src/vfs-redirect.h src/vfs.h
 
 $(OF_DIR)/nethack/%.o: $(NHSRC)/%.c $(BUILD)/include/nhlua.h
 	@mkdir -p $(dir $@)

@@ -33,4 +33,12 @@ void pocket_log(const char *fmt, ...);
 /* Show a fatal error on screen, wait for a button, and exit. */
 void pocket_fatal(const char *msg) __attribute__((noreturn));
 
+/*
+ * NetHack's end.c is compiled with -Dexit=pocket_exit (see the Makefile),
+ * so the exit() that ends a game comes here. When a game is over (death,
+ * quit, escape, ascension) we start a new one instead of returning to the
+ * openfpgaOS screen; any other exit (after saving) really exits.
+ */
+void pocket_exit(int status) __attribute__((noreturn));
+
 #endif

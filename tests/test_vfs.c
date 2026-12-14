@@ -369,6 +369,26 @@ static void test_descriptors(void)
 	CHECK(vfs_access("/user/lev.1", 0) == 0 && vfs_access("/user/no", 0) == -1);
 }
 
+static void test_fcntl(void)
+{
+	struct flock fl;
+	int fd;
+
+	setup();
+	fd = vfs_open("/user/record", O_RDWR | O_CREAT, 0644);
+	CHECK(fd >= 0);
+	memset(&fl, 0, sizeof fl);
+	fl.l_type = F_WRLCK;
+	CHECK(vfs_fcntl(fd, F_SETLK, &fl) == 0);        /* lock: always granted */
+	CHECK(vfs_fcntl(fd, F_SETLKW, &fl) == 0);
+	CHECK(vfs_fcntl(fd, F_GETLK, &fl) == 0 && fl.l_type == F_UNLCK);
+	fl.l_type = F_UNLCK;
+	CHECK(vfs_fcntl(fd, F_SETLK, &fl) == 0);
+	CHECK(vfs_fcntl(fd, F_GETFL, 0) == -1 && errno == EINVAL);
+	CHECK(vfs_close(fd) == 0);
+	CHECK(vfs_fcntl(fd, F_SETLK, &fl) == -1 && errno == EBADF);
+}
+
 static void test_chdir(void)
 {
 	setup();
@@ -394,6 +414,7 @@ int main(void)
 	test_bad_archives();
 	test_dirty_tracking();
 	test_descriptors();
+	test_fcntl();
 	test_chdir();
 	vfs_reset();
 	printf("%d checks, %d failures\n", checks, failures);

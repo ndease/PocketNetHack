@@ -9,6 +9,7 @@
 #include "hack.h"
 #include "dlb.h"
 
+#include <setjmp.h>
 #include <stdarg.h>
 
 #include "zlib.h"
@@ -219,10 +220,41 @@ static void save_last_name(void)
 	}
 }
 
+/* Where a new game starts after one ends (pocket_exit). */
+static jmp_buf new_game;
+
+void pocket_exit(int status)
+{
+	if (program_state.gameover && !program_state.panicking) {
+		/* nh_terminate() has already freed the game's memory. */
+		win_pocket_game_over();
+		pocket_persist();
+		longjmp(new_game, 1);
+	}
+	exit(status);
+}
+
+/* NetHack's Unix install creates these empty; NetHack only appends. */
+static void make_score_files(void)
+{
+	static const char *const names[] = { "record", "logfile", "xlogfile" };
+	char path[64];
+	struct vfs_stat st;
+	FILE *f;
+	size_t i;
+
+	for (i = 0; i < SIZE(names); i++) {
+		Snprintf(path, sizeof path, "%s/%s", USER_ROOT, names[i]);
+		if (vfs_stat(path, &st) && (f = vfs_fopen(path, "w")) != 0)
+			fclose(f);
+	}
+}
+
 int main(int argc, char *argv[])
 {
+	static boolean storage_ready, game_ended;
 	NHFILE *nhfp;
-	boolean resuming = FALSE;
+	boolean resuming;
 
 	if (!hal_init()) {
 		fprintf(stderr, "Could not initialise the display\n");
@@ -230,19 +262,34 @@ int main(int argc, char *argv[])
 	}
 	atexit(at_exit);
 
+	if (setjmp(new_game))
+		game_ended = TRUE;   /* back from pocket_exit() */
+	resuming = FALSE;
+
+	/* Everything from here runs again for each new game: early_init()
+	 * resets all of NetHack's global state. */
 	early_init(argc, argv);
 	gh.hname = "nethack";
 	svh.hackpid = 1;   /* one game at a time; the lock file records it */
 
 	choose_windows(DEFAULT_WINDOW_SYS);
-	init_storage();
+	if (!storage_ready) {
+		init_storage();
+		make_score_files();
+		storage_ready = TRUE;
+	}
 	set_prefixes();
 
 	initoptions();
 	init_nhwindows(&argc, argv);
 
-	/* plnamesuffix() asks for a name (askname) when there is none. */
+	/* plnamesuffix() asks for a name (askname) when there is none: at the
+	 * first start, and after a game ends, offering the last name. */
 	load_last_name();
+	if (game_ended) {
+		Strcpy(win_pocket_default_name, svp.plname);
+		svp.plname[0] = '\0';
+	}
 	set_playmode();
 	plnamesuffix();
 

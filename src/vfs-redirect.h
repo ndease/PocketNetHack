@@ -19,6 +19,7 @@
 #include <dirent.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <fcntl.h>
 
 #include "vfs.h"
 
@@ -38,6 +39,7 @@
 #define chmod    vfs_chmod
 #define mkdir    vfs_mkdir
 #define chdir    vfs_chdir
+#define fcntl    vfs_fcntl      /* file locks (record, logfile) */
 #define DIR      VFS_DIR
 #define dirent   vfs_dirent     /* struct dirent */
 #define opendir  vfs_opendir
