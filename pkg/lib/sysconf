@@ -1,0 +1,15 @@
+# PocketNetHack's system configuration (NetHack's SYSCF file), read from
+# /lib/sysconf at start-up. See NetHack's sys/unix/sysconf for every option.
+
+# No debug mode on the Pocket; explore mode is open to everyone.
+WIZARDS=
+EXPLORERS=*
+
+# The name prompt offers these as "no name given".
+GENERICUSERS=player
+
+# One game at a time.
+MAXPLAYERS=1
+
+# Keep a full record of each game's end in the save area.
+DUMPLOGFILE=/user/dumplog

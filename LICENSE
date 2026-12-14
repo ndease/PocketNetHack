@@ -1,0 +1,40 @@
+PocketNetHack
+=============
+
+PocketNetHack is a port of NetHack 5.0.0 to the Analogue Pocket.
+
+  Copyright (c) 2026 the PocketNetHack authors
+
+NetHack's licence, the NetHack General Public License (LICENSE-NGPL, a
+copy of vendor/nethack/dat/license), requires every work that contains or
+derives from NetHack to be licensed on its terms (its paragraph 2b). So
+this project's own files (src/, tools/, tests/, pkg/, docs/ and the build
+files) are free software under the NetHack General Public License, with no
+warranty. The same holds for the files this project shares with
+PocketAngband (the platform layer, the RAM file system, the gesture
+recogniser, the fonts in src/fonts and the tools that draw them), which
+the PocketAngband authors offer here under the NGPL as well.
+
+Other parts keep their own terms:
+
+* vendor/nethack: NetHack 5.0.0, unmodified, under the NGPL, copyright
+  Stichting Mathematisch Centrum, Amsterdam, M. Stephenson and the NetHack
+  DevTeam, as each of its files states.
+* vendor/nethack/submodules/lua: Lua 5.4 (MIT licence; the text is at the
+  end of lua.h).
+* vendor/zlib: zlib 1.3.2 (zlib licence; vendor/zlib/LICENSE), used for
+  NetHack's built-in save compression.
+* The openfpgaOS build links code from the openfpgaOS SDK (Apache-2.0),
+  that is its start-up code, app.ld and system-call headers, and the SDK's
+  musl libc (MIT). They are the platform's runtime library, used as NetHack
+  ports use a compiler's C runtime; they are not part of NetHack or derived
+  from it, and they stay under their own licences. The SD card also holds
+  openfpgaOS's prebuilt bitstream, loader and kernel, which run the game
+  and are not linked with it.
+
+`make ofos` copies all of these notices to Assets/nethack/common/licenses/
+on the SD card, with SOURCE.txt saying where the complete source of the
+build is (as the NGPL's paragraph 3 requires) and RUNTIME.txt identifying
+the openfpgaOS files.
+
+The SDL2 desktop simulator links SDL2 (zlib licence).

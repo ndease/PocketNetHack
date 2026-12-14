@@ -1,0 +1,168 @@
+# PocketNetHack design
+
+PocketNetHack is NetHack 5.0.0 on the Analogue Pocket. It follows
+PocketAngband's approach and reuses its platform layer: a program on
+openfpgaOS, a RAM file system packed into the Pocket's data slots, and a
+control system in which each button means what fits the current prompt.
+
+## 1. Platform
+
+openfpgaOS (github.com/openfpgaOS) runs a RISC-V core at 95 MHz with
+musl, and gives apps a fixed 320x240 RGB565 screen, buttons and data
+slots. Apps are static ELFs built with the SDK's app.ld and of_init.c.
+PocketAngband found it the practical route, and nothing NetHack needs
+argues otherwise. Facts about the hardware come from the SDK and
+Analogue's docs. **Nothing in this port has run on a Pocket yet**, so
+speed and memory use on the device are unmeasured.
+
+## 2. Architecture
+
+```
+NetHack 5.0 core (vendor/nethack, unmodified)
+  │  window procs ("pocket")          │  file calls
+  ▼                                   ▼
+src/win-pocket.c                   src/vfs-redirect.h → src/vfs.c
+  screen, contexts, menus,           RAM file system: /lib read-only
+  prompts, keyboard                  (game data), /user persistent
+  │                                   │
+src/gesture.c (buttons → gestures)  src/pocket-main.c (mount, pack,
+  │                                   compress, commit)
+  ▼                                   ▼
+src/hal.h: hal-sdl.c (simulator) or hal-ofos.c (Pocket)
+```
+
+**Building NetHack unpatched.** The Makefile takes the list of core
+objects from NetHack's own `sys/unix/Makefile.src` (HOBJ). It first
+builds `makedefs` for the host (`-DCROSSCOMPILE`) to generate the data
+files and `nhlua.h`, then compiles the core for the target with these
+flags:
+
+* `SHIM_GRAPHICS`, `DEFAULT_WINDOW_SYS="pocket"`: NetHack's hook for a
+  port that supplies its own `shim_procs` window table. Our table is in
+  `win-pocket.c`.
+* `NOCWD_ASSUMPTIONS`: every file path goes through `gf.fqn_prefix[]`,
+  set in `pocket-main.c` to `/lib/` (data, sysconf) or `/user/` (saves,
+  levels, lock, scores).
+* `SELF_RECOVER`: a game left behind by a power-off is rebuilt from its
+  checkpoint on the next start (see §4).
+* `ZLIB_COMP`: saves are compressed in-process. Unix builds otherwise
+  fork `/usr/bin/compress`.
+* `NOMAIL NOSUSPEND NO_SIGNAL NO_FILE_LINKS NOTTYGRAPHICS`: Unix features
+  the Pocket doesn't have.
+
+The `UNIX` platform code that we can't use is replaced in
+`pocket-sys.c`: lock files, `getlock()` (which recovers without asking),
+the random seed, `error()`, and the wizard-mode check (off) and
+explore-mode check (on).
+
+Files reach the RAM file system through `-include src/vfs-redirect.h` on
+the NetHack sources that touch files (`NH_VFS_SRCS` in the Makefile). It
+maps the stdio and POSIX calls (`open`/`read`/`lseek`/`fdopen`/`unlink`/...)
+to `vfs_*`. Without DLB, `dlb_fopen` is plain `fopen`. NetHack mixes file
+descriptors and `FILE *` on the same file, so `vfs_fdopen` shares the
+descriptor's handle, as POSIX does.
+
+## 3. Display
+
+The screen is an 80x29 grid of 4x8 cells (the same 4x8 font as
+PocketAngband):
+
+* rows 0–20: the map (NetHack's 80x21);
+* rows 21–22: the two status lines;
+* rows 23–28: the message log (six lines; `--More--` when more arrive
+  in one turn);
+* the bottom 8 pixels: the hint bar.
+
+Select cycles map zooms of 4x8, 8x8 and 12x16 cells. The larger zooms
+are centred on the hero (`cliparound`). Glyph flags are drawn as follows:
+detected monsters are inverted, and pets get a green frame. Menus and
+text windows cover the screen, with a title bar and page count. Yes/no
+choices are drawn after their question on the last log line. The
+on-screen keyboard is a 13x5 grid.
+
+## 4. Storage and saving
+
+The game data (NetHack's `dat` files, Lua level scripts, sysconf) is
+packed into `pocketnethack.pak` (about 1.5 MB) and mounted read-only at
+`/lib`. The save slot (256 KB) holds the persistent `/user` tree.
+
+* **Save and quit** writes NetHack's normal save file, which zlib
+  compresses: 14 KB on the first level.
+* **Checkpoint**: after 5 s without input at the command prompt, the
+  port calls NetHack's `save_currentstate()`. That writes the current
+  level and the game state, as NetHack's INSURANCE option does. It then
+  commits `/user`.
+* **Recovery**: on the next start, `getlock()` finds the lock file and
+  runs `recover_savefile()`. That rebuilds a normal save from the level
+  files, which then restores.
+* The checkpoint keeps every visited level as its own uncompressed file
+  (20–45 KB each). So `pocket_persist()` compresses the whole `/user`
+  image with zlib: it is stored as a one-file archive containing
+  `user.z`, 13 KB for a new game. The HAL still sees an ordinary `.pak`
+  whose header gives its length. An uncompressed image (written by
+  earlier builds) still loads.
+* `/user/lastname` keeps the character's name, so later starts skip the
+  name prompt and resume.
+
+## 5. Controls
+
+`gesture.c` turns button events into gestures: taps, holds, directions
+(with diagonals from two directions pressed together) and
+modifier+button chords. Each context configures which buttons are
+modifiers and which have hold actions. The contexts come straight from
+NetHack's window procs and `program_state.input_state`:
+
+| Context | From | Buttons |
+|---|---|---|
+| command | `nh_poskey` at `commandInp` | moves, smart A, actions menu, L layer |
+| position | `getposInp` | cursor, monster/object cycling |
+| direction | `getdirInp` | eight directions, self, up/down |
+| choice | `yn_function` with known answers | answer strip |
+| item | `yn_function` for an object (`[abc or ?*]`) | list, all, keyboard |
+| menu | `select_menu` | pick one/any, pages |
+| text | `getlin`, `askname` | on-screen keyboard |
+| more | log overflow | continue |
+
+When the prompt gives no list of answers (`resp == NULL`), they are
+taken from the `[...]` in the prompt. Select in any prompt opens the
+keyboard to send a single key, so every NetHack command stays reachable.
+The full table is in [CONTROLS.md](CONTROLS.md).
+
+## 6. Licensing
+
+NetHack is under the NetHack General Public License only. Its paragraph
+2b requires a work containing NetHack to be licensed on identical terms,
+so this project's own code is NGPL (LICENSE, LICENSE-NGPL).
+
+* Lua (MIT) and zlib (zlib licence) are permissive and combine freely.
+* The openfpgaOS build also links the SDK's start-up code and headers
+  (Apache-2.0) and musl (MIT). The NGPL, unlike GPL v2, doesn't define
+  how it treats system libraries. We treat these as the platform's
+  runtime library: they are not NetHack or derived from it, and NetHack
+  ports have always linked their platform's C runtime under its own
+  terms. The bitstream, loader and kernel run the game but are not
+  linked with it.
+* Paragraph 3 requires the source to go with binaries, or for
+  non-commercial distribution, information on how to get it. The SD card
+  carries every licence plus `SOURCE.txt`, which points to this
+  repository and its pinned submodules.
+
+This is a reading of the licences, not legal advice.
+
+## 7. Roadmap
+
+1. **Run on a Pocket**: measure turn speed (Lua level generation and
+   vision are the likely costs) and heap use. Confirm that saves reach
+   the card. PocketAngband needed LTO and `-DNDEBUG`, which the build
+   already uses.
+2. **Tutorial**: NetHack 5.0 offers its tutorial by default. Check that
+   its text-heavy messages read well, or set the option off in a default
+   config.
+3. **Adaptive quick menu**, as in PocketAngband: healing, escape items
+   and food first when hurt, in danger or hungry.
+4. **Tiles**: a 16x16 tileset needs a source with redistributable terms.
+   NetHack's own tiles are NGPL, which works.
+5. **Library image and core icon** for the Pocket's menus (PocketAngband
+   draws its own in `tools/mkimages.py`).
+6. **Options menu** (`O`) usability and a `~/.nethackrc` equivalent in
+   `/user`.

@@ -1,0 +1,11 @@
+{
+    "instance": {
+        "magic": "APF_VER_1",
+        "data_slots": [
+            { "id": 1, "filename": "os.bin" },
+            { "id": 3, "filename": "pocketnethack.elf" },
+            { "id": 4, "filename": "pocketnethack.pak" },
+            { "id": 10, "filename": "pocketnethack.sav" }
+        ]
+    }
+}

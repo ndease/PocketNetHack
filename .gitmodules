@@ -1,0 +1,6 @@
+[submodule "vendor/nethack"]
+	path = vendor/nethack
+	url = https://github.com/NetHack/NetHack.git
+[submodule "vendor/zlib"]
+	path = vendor/zlib
+	url = https://github.com/madler/zlib.git

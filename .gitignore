@@ -1,0 +1,7 @@
+/build/
+/pocketnethack
+/run/
+*.bmp
+.DS_Store
+/toolchain/
+/CLAUDE.md

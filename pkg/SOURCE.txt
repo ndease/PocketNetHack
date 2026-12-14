@@ -1,0 +1,19 @@
+PocketNetHack: where to get the source
+======================================
+
+This is a build of NetHack 5.0.0 for the Analogue Pocket. NetHack's
+licence (NetHack-General-Public-License.txt, section 3) requires that you
+can get the complete source of what you were given. It is here, free of
+charge:
+
+  https://github.com/ndease/PocketNetHack
+
+That repository holds this port's own code and pins, as git submodules,
+the exact sources it was built from:
+
+  vendor/nethack   NetHack 5.0.0 (tag NetHack-5.0.0_Released), unmodified,
+                   with Lua from its submodules/lua
+  vendor/zlib      zlib 1.3.2, unmodified
+
+The openfpgaOS runtime and SDK come from https://github.com/openfpgaOS
+(see RUNTIME.txt).
