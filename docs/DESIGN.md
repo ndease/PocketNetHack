@@ -69,18 +69,43 @@ The screen is an 80x29 grid of 4x8 cells (the same 4x8 font as
 PocketAngband):
 
 * rows 0–20: the map (NetHack's 80x21);
-* rows 21–22: the two status lines. The port declares `WC2_FLUSH_STATUS`
-  and `WC2_HILITE_STATUS`, so NetHack sends each field with the colour of
-  the player's `hilite_status` rules; `genl_status_update()` lays the
-  lines out, then the port colours HP (by its share of the maximum),
-  hunger, encumbrance and conditions, where no rule gave a colour;
+* rows 21–22: the two status lines, as NetHack writes them (`putstr`).
+  The port colours HP (by its share of the maximum), hunger, encumbrance
+  and conditions by the words on the line. It doesn't declare
+  `WC2_FLUSH_STATUS`: field by field, NetHack runs `status_initialize()`
+  at each game start, and `init_blstats()` allows one call per process,
+  so the second game in this process (§4, `pocket_exit`) would report
+  "Program in disorder" and run without status fields. The player's
+  `hilite_status` rules need that route, so they don't apply;
 * rows 23–28: the message log (six lines; `--More--` when more arrive
   in one turn);
 * the bottom 8 pixels: the hint bar.
 
-Select cycles map zooms of 4x8, 8x8 and 12x16 cells. The larger zooms
-are centred on the hero (`cliparound`). Glyph flags are drawn as follows:
-detected monsters are inverted, and pets get a green frame. Menus and
+Select cycles five map zooms: letters in 4x8, 8x8 and 12x16 cells, then
+NetHack's tiles at 8x8 and 16x16 (20x10 grids visible). All but the
+first are centred on the hero (`cliparound`). The level is kept in
+`/user/zoom`. In letters, detected monsters are inverted and pets get a
+green frame; on tiles, detected monsters get a frame and pets a red
+heart, as NetHack's tile ports draw them.
+
+**Tiles** are NetHack's own (`win/share/*.txt`, under the NGPL), made at
+build time:
+
+* NetHack's `tilemap` (host) writes `tile.c`, the tile number of every
+  glyph. NetHack is built with `-DTILES_IN_GLYPHMAP`, so `print_glyph`
+  receives that number in `glyphinfo->gm.tileidx`. NetHack reshuffles
+  object tiles to match their randomised descriptions at each new game
+  and restore, in place, so `pocket-main.c` puts back `tile.c`'s numbers
+  before each game. Tile numbers aren't saved, so saves are unchanged.
+* `tools/tiledump.c` (host) reads the tile files with NetHack's
+  `tiletext.c`, in `tile2bmp`'s order: monsters, objects, other, then
+  the monsters again in grey for statues.
+* `tools/mktiles.py` packs them as one 29-colour palette and a byte per
+  pixel (`/lib/tiles`, 590 KB). The tiles' background colour is drawn
+  black.
+* At the first tile zoom, the port expands them to RGB565 at 16x16 and,
+  averaging 2x2 blocks, at 8x8 (1.5 MB of heap). Drawing a tile is a
+  row-by-row copy. Menus and
 text windows cover the screen, with a title bar and page count. Yes/no
 choices are drawn after their question on the last log line. The
 on-screen keyboard is a 13x5 grid.
@@ -164,6 +189,8 @@ NetHack is under the NetHack General Public License only. Its paragraph
 so this project's own code is NGPL (LICENSE, LICENSE-NGPL).
 
 * Lua (MIT) and zlib (zlib licence) are permissive and combine freely.
+* The tiles are NetHack's own, from its source tree, under the NGPL
+  like the rest of NetHack.
 * The openfpgaOS build also links the SDK's start-up code and headers
   (Apache-2.0) and musl (MIT). The NGPL, unlike GPL v2, doesn't define
   how it treats system libraries. We treat these as the platform's
@@ -191,11 +218,18 @@ Program in disorder" once. Play continues; we keep NetHack unpatched.
    build already uses.
 2. **Tutorial**: check that its text-heavy messages read well on the
    Pocket's screen.
-3. **Adaptive quick menu**, as in PocketAngband: healing, escape items
-   and food first when hurt, in danger or hungry.
-4. **Tiles**: a 16x16 tileset needs a source with redistributable terms.
-   NetHack's own tiles are NGPL, which works.
-5. **Library image and core icon** for the Pocket's menus (PocketAngband
-   draws its own in `tools/mkimages.py`).
+3. **Quick menu**: done as a "Right now" section on top of the X menu
+   (`situational_actions()` in win-pocket.c). Unlike PocketAngband it
+   suggests actions, never items: most NetHack items are unidentified,
+   so the port can't tell a healing potion from a harmful one. The
+   location actions follow NetHack's own `herecmdmenu`.
+4. **Tiles**: done, NetHack's own (§3). Unmeasured on the Pocket: how
+   long the first tile zoom takes to load, and drawing speed at 16x16.
+5. **Library image and core icon**: done. `tools/mkimages.py` draws
+   them for `make ofos`, in the format PocketAngband's tool found: the
+   title "NetHack" in the port's 6x8 font at 8x, over a faint dungeon
+   map in the same font (`Platforms/_images/nethack.bin`, 521x165), and
+   a shield with an `@` cut out of it (`icon.bin`, 36x36, an 18x18 grid
+   at 2x2). Not yet seen on the Pocket.
 6. **Options menu** (`O`) usability with the Pocket's buttons.
 7. **Jump to a menu item by its letter**, without the keyboard.

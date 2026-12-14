@@ -12,13 +12,13 @@ everywhere: **A** does it, **B** backs out.
 | D-pad | Move (and fight). Diagonals: press two directions together. |
 | **A** | Smart action: **Descend**/**Ascend** on stairs or a ladder, **Pick up** where there are objects, otherwise **Search**. The hint bar names it. It never takes the up stairs out of the dungeon on level 1 (that ends the game) unless you carry the Amulet; `<` from the command list still can. |
 | B + D-pad | Rush in that direction (`Shift`+direction) |
-| **X** | Actions menu: eat, quaff, read, zap, cast, apply, wear, take off, wield, put on, remove, throw, open, close, kick, pray, rest, look here, drop, drop several, swap weapons, engrave, discoveries, character overview, save and quit |
+| **X** | Actions menu. When something calls for it, a **Right now** section comes first: Pray and Engrave (for Elbereth) when your HP is low, Pray when weak from hunger, Eat when hungry, Drop several when burdened, Pay with unpaid items, and the actions for a fountain, sink, throne, altar or container where you stand. Then all actions, always in the same order: eat, quaff, read, zap, cast, apply, wear, take off, wield, put on, remove, throw, open, close, kick, pray, rest, look here, drop, drop several, swap weapons, engrave, discoveries, character overview, save and quit |
 | **Y** | Inventory (`i`) |
 | R | Fire from the quiver (`f`) |
 | hold R | Look at a map position (`;`) |
 | L | Look here (`:`) |
 | Start | Extended command list (`#`): every command NetHack has |
-| Select | Map zoom: 4x8, 8x8 and 12x16 cells (the larger zooms keep you centred) |
+| Select | Map zoom: letters at 4x8 (the whole map), 8x8 and 12x16, then NetHack's pictures (tiles) at 8x8 and 16x16. All but the first keep you centred, and the zoom is remembered next time. On tiles, a red heart marks a pet. |
 | hold Select | Message history (`^P`) |
 
 **Second layer: hold L**
@@ -101,8 +101,8 @@ HP turns yellow below two thirds, orange below a third, and red when it
 is dangerously low. Hunger and burden are yellow, orange or red by
 severity. Conditions are coloured by danger: deadly ones (Stone, Slime,
 Strngl, FoodPois, TermIll) red, Stun, Conf, Blind and Deaf yellow,
-Hallu magenta, and Lev, Fly and Ride cyan. Your own `hilite_status`
-rules (in the `O` options) take priority over these colours.
+Hallu magenta, and Lev, Fly and Ride cyan. NetHack's own
+`hilite_status` option has no effect on the Pocket.
 
 ## Options and the tutorial
 

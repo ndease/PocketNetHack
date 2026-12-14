@@ -27,6 +27,7 @@
 #include "hal.h"
 #include "pocket.h"
 #include "win-pocket.h"
+#include "vfs.h"
 
 /* --- screen layout ------------------------------------------------------- */
 
@@ -40,18 +41,30 @@
 
 #define MAP_PX_H    (MAP_ROWS * CELL_H)  /* 168 */
 
-/* Map zoom: cell size and font for each level (Select cycles). */
+/* Map zoom: cell size, and a font or a tile size, for each level (Select
+ * cycles). */
 struct zoom {
 	int w, h;
 	const struct pocket_font *font;
+	int tile;               /* 8 or 16: NetHack's tiles, at that size */
 };
 static const struct zoom zooms[] = {
-	{ 4, 8, &font_4x8 },    /* the whole 80x21 map */
-	{ 8, 8, &font_6x8 },    /* 40x21 around the hero */
-	{ 12, 16, &font_11x16 } /* 26x10 around the hero */
+	{ 4, 8, &font_4x8, 0 },     /* the whole 80x21 map */
+	{ 8, 8, &font_6x8, 0 },     /* 40x21 around the hero */
+	{ 12, 16, &font_11x16, 0 }, /* 26x10 around the hero */
+	{ 8, 8, NULL, 8 },          /* tiles, halved: 40x21 */
+	{ 16, 16, NULL, 16 }        /* tiles: 20x10 */
 };
 #define NZOOM ((int) (sizeof zooms / sizeof zooms[0]))
 static int zoom_level = 1;
+
+/* NetHack's tiles, from /lib/tiles (tools/mktiles.py), as RGB565 at 16x16
+ * and halved to 8x8. NULL when the file is missing: no tile zoom then. */
+#define TILES_FILE "/lib/tiles"
+#define ZOOM_FILE "/user/zoom"   /* the last zoom level, one digit */
+static uint16_t *tiles16, *tiles8;
+static int ntiles;
+static boolean tiles_tried;
 
 /* NetHack's 16 colours, plus a dim grey for old messages. */
 static uint16_t palette[CLR_MAX];
@@ -115,6 +128,7 @@ struct cell {
 	char ch;
 	uint8_t color;
 	uint16_t flags;    /* MG_* */
+	int16_t tile;      /* NetHack's tile number (TILES_IN_GLYPHMAP) */
 };
 static struct cell map[ROWNO][COLNO];
 static int map_curx, map_cury;   /* map cursor (getpos), from curs() */
@@ -123,9 +137,6 @@ static int view_x, view_y;       /* where the view is centred (cliparound) */
 static char status_lines[STATUS_ROWS][COLNO + 1];
 /* Colour of each status cell (an index into palette; NO_COLOR = text). */
 static uint8_t status_clr[STATUS_ROWS][COLNO + 1];
-/* Each field's colour from NetHack's hilite rules, and HP as a percent. */
-static int status_fld_clr[MAXBLSTATS];
-static int status_hp_pct = 100;
 
 /* The message log: the last LOG_KEEP lines, `log_new` of them not yet
  * acknowledged by a key press. */
@@ -315,6 +326,125 @@ static void view_origin(const struct zoom *z, int *ox, int *oy, int *cols,
 	if (*oy < 0) *oy = 0;
 }
 
+/* Read the tile file once: the palette, then one colour index per pixel. */
+static boolean load_tiles(void)
+{
+	unsigned char head[12], rgb[3 * 256], *px = NULL;
+	uint16_t pal[256];
+	FILE *f;
+	int n = 0, ncol, i, t, x, y;
+
+	if (tiles_tried)
+		return tiles16 != NULL;
+	tiles_tried = TRUE;
+	if (!(f = vfs_fopen(TILES_FILE, "rb")))
+		return FALSE;
+	if (fread(head, 1, sizeof head, f) != sizeof head
+	    || memcmp(head, "NHTILE1", 8))
+		goto fail;
+	n = head[8] | head[9] << 8;
+	ncol = head[10] | head[11] << 8;
+	if (n < 1 || ncol < 1 || ncol > 256
+	    || fread(rgb, 3, ncol, f) != (size_t) ncol)
+		goto fail;
+	for (i = 0; i < ncol; i++)
+		pal[i] = (uint16_t) ((rgb[3 * i] >> 3) << 11
+		                     | (rgb[3 * i + 1] >> 2) << 5 | rgb[3 * i + 2] >> 3);
+	px = malloc((size_t) n * 256);
+	tiles16 = malloc((size_t) n * 256 * sizeof *tiles16);
+	tiles8 = malloc((size_t) n * 64 * sizeof *tiles8);
+	if (!px || !tiles16 || !tiles8
+	    || fread(px, 256, n, f) != (size_t) n)
+		goto fail;
+	for (t = 0; t < n; t++) {
+		const unsigned char *s = px + t * 256;
+
+		for (i = 0; i < 256; i++)
+			tiles16[t * 256 + i] = pal[s[i] < ncol ? s[i] : 0];
+		/* Halved: each 2x2 block averaged. */
+		for (y = 0; y < 8; y++)
+			for (x = 0; x < 8; x++) {
+				int r = 0, g = 0, b = 0, k;
+
+				for (k = 0; k < 4; k++) {
+					int ci = s[(2 * y + k / 2) * 16 + 2 * x + k % 2];
+
+					ci = ci < ncol ? ci : 0;
+					r += rgb[3 * ci];
+					g += rgb[3 * ci + 1];
+					b += rgb[3 * ci + 2];
+				}
+				r /= 4, g /= 4, b /= 4;
+				tiles8[t * 64 + y * 8 + x] = (uint16_t) ((r >> 3) << 11
+				                              | (g >> 2) << 5 | b >> 3);
+			}
+	}
+	/* Colour 0, the tiles' background, is black in both sets. */
+	free(px);
+	fclose(f);
+	ntiles = n;
+	return TRUE;
+ fail:
+	free(px);
+	free(tiles16);
+	free(tiles8);
+	tiles16 = tiles8 = NULL;
+	fclose(f);
+	return FALSE;
+}
+
+/* The zoom level is kept between sessions, with the save. */
+static void save_zoom(void)
+{
+	FILE *f = vfs_fopen(ZOOM_FILE, "w");
+
+	if (f) {
+		fprintf(f, "%d\n", zoom_level);
+		fclose(f);
+	}
+}
+
+static void load_zoom(void)
+{
+	FILE *f = vfs_fopen(ZOOM_FILE, "r");
+	int z;
+
+	if (!f)
+		return;
+	if (fscanf(f, "%d", &z) == 1 && z >= 0 && z < NZOOM
+	    && (!zooms[z].tile || load_tiles()))
+		zoom_level = z;
+	fclose(f);
+}
+
+static void blit_tile(int px, int py, int size, int t)
+{
+	const uint16_t *src = (size == 16 ? tiles16 : tiles8) + t * size * size;
+	int j;
+
+	for (j = 0; j < size; j++) {
+		int y = py + j;
+
+		if (y >= MAP_ROW0 * CELL_H + MAP_PX_H)
+			break;
+		memcpy(fb + y * POCKET_FB_W + px, src + j * size,
+		       size * sizeof *src);
+	}
+}
+
+/* A small heart in a tile's top-left corner marks a pet, as NetHack's
+ * tile ports do. */
+static void pet_mark(int px, int py)
+{
+	static const char *const heart[] = { "X.X", "XXX", ".X." };
+	int i, j;
+
+	for (j = 0; j < 3; j++)
+		for (i = 0; i < 3; i++)
+			if (heart[j][i] == 'X')
+				fb[(py + 1 + j) * POCKET_FB_W + px + 1 + i] = palette[CLR_RED];
+}
+
 static void draw_map(void)
 {
 	const struct zoom *z = &zooms[zoom_level];
@@ -327,6 +457,16 @@ static void draw_map(void)
 			int px = x * z->w, py = MAP_ROW0 * CELL_H + y * z->h;
 			uint16_t fg = palette[c->color % CLR_MAX];
 
+			if (z->tile) {
+				if (!c->ch || c->tile < 0 || c->tile >= ntiles)
+					continue;
+				blit_tile(px, py, z->tile, c->tile);
+				if (c->flags & MG_PET)
+					pet_mark(px, py);
+				else if (c->flags & MG_DETECT)
+					frame_rect(px, py, z->w, z->h, fg);
+				continue;
+			}
 			if (!c->ch || c->ch == ' ')
 				continue;
 			if (c->flags & MG_DETECT) {
@@ -572,7 +712,11 @@ static void handle_gesture(const struct pk_gesture *g)
 		case PB_L: queue_key(':'); break;
 		case PB_START: queue_key('#'); break;
 		case PB_SELECT:
-			zoom_level = (zoom_level + 1) % NZOOM;
+			/* The tile levels only when the tiles could be read. */
+			do
+				zoom_level = (zoom_level + 1) % NZOOM;
+			while (zooms[zoom_level].tile && !load_tiles());
+			save_zoom();
 			frame_dirty = TRUE;
 			break;
 		}
@@ -946,13 +1090,81 @@ static boolean run_menu(struct pwin *w, int how)
 
 /* --- quick actions and the command list ------------------------------------ */
 
-/* X on the map: the common actions, one press each. (The adaptive wheel
- * PocketAngband has is the next step; this is its plain first version.) */
+/*
+ * X on the map: first what the situation calls for ("Right now"), then
+ * the common actions in a fixed order. Items in NetHack are mostly
+ * unidentified, so the situation picks actions, never particular items.
+ */
+struct qaction {
+	const char *label, *keys;
+};
+
+#define MAX_NOW 8
+
+/* Low HP as NetHack counts it for prayer: a major trouble. */
+static boolean hp_in_danger(void)
+{
+	if (Upolyd)
+		return u.mh <= 5 || u.mh * 7 <= u.mhmax;
+	return u.uhp < 6 || u.uhp * 7 <= u.uhpmax;
+}
+
+/* The actions for now, into now[] with their labels in bufs[]; returns
+ * how many. */
+static int situational_actions(struct qaction *now, char bufs[][BUFSZ])
+{
+	static const char *const hunger[] = {
+		"Satiated", "Not hungry", "Hungry", "Weak", "Fainting", "Fainted",
+		"Starved"
+	};
+	static const char *const burden[] = {
+		"", "Burdened", "Stressed", "Strained", "Overtaxed", "Overloaded"
+	};
+	schar typ = levl[u.ux][u.uy].typ;
+	struct obj *here = svl.level.objects[u.ux][u.uy];
+	int n = 0, cap = near_capacity();
+	boolean reach = can_reach_floor(FALSE);
+
+#define QNOW(keys_, ...) \
+	do { \
+		if (n < MAX_NOW) { \
+			Snprintf(bufs[n], BUFSZ, __VA_ARGS__); \
+			now[n].label = bufs[n]; \
+			now[n].keys = keys_; \
+			n++; \
+		} \
+	} while (0)
+
+	if (hp_in_danger() || u.uhs >= WEAK)
+		QNOW("#pray\n", "Pray (%s)",
+		    hp_in_danger() ? "your HP is low" : "you are weak from hunger");
+	if (hp_in_danger())
+		QNOW("E", "Engrave (Elbereth scares most monsters)");
+	if (u.uhs >= HUNGRY && u.uhs < (int) SIZE(hunger))
+		QNOW("e", "Eat (you are %s)", hunger[u.uhs]);
+	if (cap > UNENCUMBERED && cap < (int) SIZE(burden))
+		QNOW("D", "Drop several (you are %s)", burden[cap]);
+	if (count_unpaid(gi.invent))
+		QNOW("p", "Pay the shopkeeper");
+	if (IS_FOUNTAIN(typ) && reach) {
+		QNOW("q", "Drink from the fountain");
+		QNOW("#dip\n", "Dip something into the fountain");
+	}
+	if (IS_SINK(typ) && reach)
+		QNOW("q", "Drink from the sink");
+	if (IS_THRONE(typ))
+		QNOW("#sit\n", "Sit on the throne");
+	if (IS_ALTAR(typ))
+		QNOW("#offer\n", "Offer a sacrifice on the altar");
+	if (here && Is_container(here) && reach)
+		QNOW("#loot\n", "Open %s", the(xname(here)));
+#undef QNOW
+	return n;
+}
+
 static void quick_actions(void)
 {
-	static const struct {
-		const char *label, *keys;
-	} acts[] = {
+	static const struct qaction acts[] = {
 		{ "Eat", "e" }, { "Quaff a potion", "q" }, { "Read", "r" },
 		{ "Zap a wand", "z" }, { "Cast a spell", "Z" }, { "Apply a tool", "a" },
 		{ "Wear armor", "W" }, { "Take off armor", "T" }, { "Wield a weapon", "w" },
@@ -963,16 +1175,33 @@ static void quick_actions(void)
 		{ "Swap weapons", "x" }, { "Engrave", "E" }, { "Show discoveries", "\\" },
 		{ "Character overview", "\030" }, { "Save and quit", "S" },
 	};
+	struct qaction now[MAX_NOW];
+	char bufs[MAX_NOW][BUFSZ];
+	int nnow = situational_actions(now, bufs);
 	winid w = create_nhwindow(NHW_MENU);
 	struct pwin *pw = &wins[w];
+	anything any;
 	int i, pick = -1;
 
+	/* Menu ids: 1..nnow for now[], 100+ for acts[]. */
 	start_menu(w, MENU_BEHAVE_STANDARD);
-	for (i = 0; i < (int) (sizeof acts / sizeof acts[0]); i++) {
-		anything any;
-
+	if (nnow) {
 		any = cg.zeroany;
-		any.a_int = i + 1;
+		add_menu(w, &nul_glyphinfo, &any, 0, 0, ATR_BOLD, NO_COLOR,
+		         "Right now", MENU_ITEMFLAGS_NONE);
+		for (i = 0; i < nnow; i++) {
+			any = cg.zeroany;
+			any.a_int = i + 1;
+			add_menu(w, &nul_glyphinfo, &any, 0, 0, ATR_NONE, NO_COLOR,
+			         now[i].label, MENU_ITEMFLAGS_NONE);
+		}
+		any = cg.zeroany;
+		add_menu(w, &nul_glyphinfo, &any, 0, 0, ATR_BOLD, NO_COLOR,
+		         "All actions", MENU_ITEMFLAGS_NONE);
+	}
+	for (i = 0; i < (int) SIZE(acts); i++) {
+		any = cg.zeroany;
+		any.a_int = 100 + i;
 		add_menu(w, &nul_glyphinfo, &any, 0, 0, ATR_NONE, NO_COLOR,
 		         acts[i].label, MENU_ITEMFLAGS_NONE);
 	}
@@ -980,10 +1209,12 @@ static void quick_actions(void)
 	if (run_menu(pw, PICK_ONE))
 		for (i = 0; i < pw->nitems; i++)
 			if (pw->items[i].selected)
-				pick = pw->items[i].id.a_int - 1;
+				pick = pw->items[i].id.a_int;
 	destroy_nhwindow(w);
-	if (pick >= 0)
-		queue_keys(acts[pick].keys);
+	if (pick >= 100)
+		queue_keys(acts[pick - 100].keys);
+	else if (pick >= 1)
+		queue_keys(now[pick - 1].keys);
 }
 
 /* Start on the map, '#': every extended command, in one list. */
@@ -1137,6 +1368,7 @@ static void keyboard_char(void)
 /* --- window procs: set-up and windows ---------------------------------- */
 
 static void free_lines(struct pwin *w);
+static void status_colour(void);
 
 char win_pocket_default_name[PL_NSIZ];
 
@@ -1160,9 +1392,6 @@ static void pocket_init_nhwindows(int *argcp, char **argv)
 	memset(map, 0, sizeof map);
 	memset(status_lines, 0, sizeof status_lines);
 	memset(status_clr, NO_COLOR, sizeof status_clr);
-	for (i = 0; i < MAXBLSTATS; i++)
-		status_fld_clr[i] = NO_COLOR;
-	status_hp_pct = 100;
 	log_count = log_new = 0;
 	keyq_len = 0;
 	checkpoint_moves = -1;
@@ -1171,6 +1400,7 @@ static void pocket_init_nhwindows(int *argcp, char **argv)
 	frame_dirty = TRUE;
 
 	init_palette();
+	load_zoom();
 	pk_rec_init(&rec);
 	set_ctx(CTX_OTHER);
 	iflags.window_inited = TRUE;
@@ -1334,8 +1564,10 @@ static void pocket_putstr(winid window, int attr, const char *str)
 		log_message(str);
 		break;
 	case NHW_STATUS:
-		if (w->cury >= 0 && w->cury < STATUS_ROWS)
+		if (w->cury >= 0 && w->cury < STATUS_ROWS) {
 			Snprintf(status_lines[w->cury], COLNO + 1, "%s", str);
+			status_colour();
+		}
 		frame_dirty = TRUE;
 		break;
 	case NHW_MAP:
@@ -1469,6 +1701,7 @@ static void pocket_print_glyph(winid window, coordxy x, coordxy y,
 	c->ch = (char) glyphinfo->ttychar;
 	c->color = (uint8_t) glyphinfo->gm.sym.color;
 	c->flags = (uint16_t) glyphinfo->gm.glyphflags;
+	c->tile = (int16_t) glyphinfo->gm.tileidx;
 	frame_dirty = TRUE;
 }
 
@@ -1663,9 +1896,29 @@ static void pocket_getlin(const char *ques, char *input)
 		Strcpy(input, "\033");
 }
 
+/* '#': a command name queued by the port ("#pray\n" from the X menu), or
+ * else the player's pick from the full list. */
 static int pocket_get_ext_cmd(void)
 {
-	return ext_cmd_menu();
+	struct ext_func_tab *ef;
+	char name[32];
+	int i, n = 0;
+
+	if (!keyq_len)
+		return ext_cmd_menu();
+	while (keyq_len) {
+		int k = pop_key();
+
+		if (k == '\n' || k == '\r')
+			break;
+		if (n + 1 < (int) sizeof name)
+			name[n++] = (char) k;
+	}
+	name[n] = '\0';
+	for (i = 0; (ef = extcmds_getentry(i)) != 0 && ef->ef_txt; i++)
+		if (!strcmp(ef->ef_txt, name))
+			return i;
+	return -1;
 }
 
 static void pocket_number_pad(int state)
@@ -1745,24 +1998,19 @@ static void status_colour_word(int row, const char *word, int clr)
 static void status_colour_hp(int row)
 {
 	const char *line = status_lines[row], *p = strstr(line, "HP:"), *e;
-	int clr = status_fld_clr[BL_HP];
+	int hp = Upolyd ? u.mh : u.uhp, hpmax = Upolyd ? u.mhmax : u.uhpmax;
+	int pct = hpmax > 0 ? hp * 100 / hpmax : 100, clr;
 
 	if (!p)
 		return;
-	if (clr == NO_COLOR) {
-		/* NetHack's 'percent' is only filled in for hilite rules */
-		int hp = Upolyd ? u.mh : u.uhp, hpmax = Upolyd ? u.mhmax : u.uhpmax;
-
-		status_hp_pct = hpmax > 0 ? hp * 100 / hpmax : 100;
-		if (status_hp_pct < 15 || hp < 6)
-			clr = CLR_RED;
-		else if (status_hp_pct < 34)
-			clr = CLR_ORANGE;
-		else if (status_hp_pct < 67)
-			clr = CLR_YELLOW;
-		else
-			return;
-	}
+	if (pct < 15 || hp < 6)
+		clr = CLR_RED;
+	else if (pct < 34)
+		clr = CLR_ORANGE;
+	else if (pct < 67)
+		clr = CLR_YELLOW;
+	else
+		return;
 	e = strchr(p, ')');
 	e = e ? e + 1 : p + strcspn(p, " ");
 	memset(&status_clr[row][p - line], clr, e - p);
@@ -1778,36 +2026,10 @@ static void status_colour(void)
 		status_colour_hp(row);
 		if (row == 0)
 			continue;   /* line 1 is name, characteristics, alignment */
-		for (i = 0; i < SIZE(status_words); i++) {
-			int clr = status_words[i].clr;
-
-			/* hunger and encumbrance: the player's rule, if any */
-			if (i < 9) {
-				int fld = i < 4 ? BL_HUNGER : BL_CAP;
-
-				if (status_fld_clr[fld] != NO_COLOR)
-					clr = status_fld_clr[fld];
-			}
-			status_colour_word(row, status_words[i].word, clr);
-		}
+		for (i = 0; i < SIZE(status_words); i++)
+			status_colour_word(row, status_words[i].word,
+			                   status_words[i].clr);
 	}
-}
-
-static void pocket_status_update(int fld, genericptr_t ptr, int chg,
-                                 int percent, int color,
-                                 unsigned long *colormasks)
-{
-	if (fld >= 0 && fld < MAXBLSTATS) {
-		/* the colour, without attributes; a rule with only attributes
-		 * (inverse, bold) leaves NO_COLOR */
-		status_fld_clr[fld] = color & 0xff;
-		if (status_fld_clr[fld] >= CLR_MAX)
-			status_fld_clr[fld] = NO_COLOR;
-	}
-	genl_status_update(fld, ptr, chg, percent, color, colormasks);
-	if (fld == BL_FLUSH || fld == BL_RESET)
-		status_colour();
-	frame_dirty = TRUE;
 }
 
 /* Fatal errors (pocket_fatal): on screen, until a button is pressed. */
@@ -1833,9 +2055,12 @@ void win_pocket_fatal(const char *msg)
 struct window_procs shim_procs = {
 	"pocket", wp_shim,
 	WC_COLOR | WC_HILITE_PET | WC_INVERSE,
-	/* status field by field (pocket_status_update), with the colours of
-	 * the player's hilite_status rules */
-	WC2_FLUSH_STATUS | WC2_HILITE_STATUS,
+	/* No WC2_FLUSH_STATUS: NetHack then writes the two status lines itself
+	 * (putstr), and the port colours them (status_colour). Field by field,
+	 * NetHack would run status_initialize() at every game start, and its
+	 * init_blstats() allows one call per process: a second game in this
+	 * process (pocket_exit) would find its fields unset. */
+	0L,
 	{ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 }, /* has_color */
 	pocket_init_nhwindows, genl_player_selection, pocket_askname,
 	pocket_get_nh_event, pocket_exit_nhwindows, pocket_suspend_nhwindows,
@@ -1859,6 +2084,6 @@ struct window_procs shim_procs = {
 #endif
 	pocket_outrip, genl_preference_update, genl_getmsghistory,
 	genl_putmsghistory, genl_status_init, genl_status_finish,
-	genl_status_enablefield, pocket_status_update, genl_can_suspend_no,
+	genl_status_enablefield, genl_status_update, genl_can_suspend_no,
 	pocket_update_inventory, pocket_ctrl_nhwindow,
 };

@@ -13,10 +13,13 @@ map position, a direction, an item, yes/no, text or a menu. **A** always
 does it, **B** always backs out, and the **hint bar** at the bottom always
 shows the current meaning of every button. On the map, **A** is a *smart
 action* (go down or up stairs, pick up, else search). **X** opens a menu
-of common actions, **Y** the inventory, and **Start** every extended
+of common actions, topped by what the situation calls for (pray when HP
+is low, eat when hungry, the actions for a fountain or altar you stand
+on), **Y** the inventory, and **Start** every extended
 command, so nothing is ever out of reach. **L** is a shift key for a
-second layer. **Select** cycles the map zoom, and in any prompt it opens an
-on-screen keyboard to type a key directly. The full reference is in
+second layer. **Select** cycles the map zoom, from letters to NetHack's
+own tiles, and in any prompt it opens an on-screen keyboard to type a key
+directly. The full reference is in
 [docs/CONTROLS.md](docs/CONTROLS.md).
 
 ## Status
@@ -25,7 +28,8 @@ on-screen keyboard to type a key directly. The full reference is in
   the end-of-game screens and a new game, and quitting the core then
   starting it again resumes from the idle checkpoint.
 * ✅ Plays in the **desktop simulator** (SDL2, macOS/Linux): character
-  creation, the tutorial, the map at three zoom levels, menus, prompts,
+  creation, the tutorial, the map in letters or tiles at five zoom
+  levels, menus, prompts,
   targeting, travel, a coloured status line, and saving.
 * ✅ Saves: Save and quit, plus a checkpoint on every level change and
   after 5 seconds idle at the map. After a power-off the game recovers from the checkpoint on the

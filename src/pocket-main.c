@@ -297,6 +297,28 @@ static void tutorial_asked(void)
 	fclose(f);
 }
 
+/*
+ * NetHack gives the object glyphs the tiles of their shuffled descriptions
+ * at each new game and restore (o_init.c, shuffle_tiles), in place, as a
+ * process plays one game. This one plays on after a game ends
+ * (pocket_exit), so each game starts from tile.c's numbers again.
+ */
+extern glyph_map glyphmap[MAX_GLYPH];   /* tile.c */
+
+static void reset_tile_numbers(void)
+{
+	static short orig[MAX_GLYPH];
+	static boolean saved;
+	int i;
+
+	for (i = 0; i < MAX_GLYPH; i++)
+		if (saved)
+			glyphmap[i].tileidx = orig[i];
+		else
+			orig[i] = glyphmap[i].tileidx;
+	saved = TRUE;
+}
+
 int main(int argc, char *argv[])
 {
 	static boolean storage_ready, game_ended;
@@ -315,6 +337,7 @@ int main(int argc, char *argv[])
 
 	/* Everything from here runs again for each new game: early_init()
 	 * resets all of NetHack's global state. */
+	reset_tile_numbers();
 	early_init(argc, argv);
 	gh.hname = "nethack";
 	svh.hackpid = 1;   /* one game at a time; the lock file records it */

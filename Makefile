@@ -54,10 +54,13 @@ CFLAGS   += $(WARN) -std=c99 -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE
 #    otherwise run /usr/bin/compress in a forked process.)
 #  - SELF_RECOVER: NetHack rebuilds a game from its checkpoint itself
 #    when the Pocket was switched off mid-game (pocket-sys.c, getlock).
+#  - TILES_IN_GLYPHMAP: every glyph carries its tile number, from the
+#    tile.c NetHack's tilemap tool writes (see "tiles" below).
 NH_DEFS  := -DCROSSCOMPILE -DCROSSCOMPILE_TARGET -DSHIM_GRAPHICS \
             -DDEFAULT_WINDOW_SYS='"pocket"' -DNOTTYGRAPHICS \
             -DNOCWD_ASSUMPTIONS -DNOMAIL -DNOSUSPEND -DNO_SIGNAL \
-            -DNO_FILE_LINKS -DSELF_RECOVER -DZLIB_COMP -DHACKDIR='"/lib"'
+            -DNO_FILE_LINKS -DSELF_RECOVER -DZLIB_COMP -DHACKDIR='"/lib"' \
+            -DTILES_IN_GLYPHMAP
 NH_INC   := -I$(BUILD)/include -I$(NH)/include -I$(LUA) -I$(ZLIB)
 NH_CFLAGS := $(CFLAGS) -w $(NH_DEFS) $(NH_INC)
 LUA_CFLAGS := $(CFLAGS) -w
@@ -67,7 +70,8 @@ POCKET_CFLAGS := $(CFLAGS) $(NH_DEFS) $(NH_INC) -Isrc $(SDL_CFLAGS)
 EXE := pocketnethack
 
 # Regular expressions (menu colours, autopickup) with the C library's regex.
-NH_OBJS  := $(addprefix $(BUILD)/nethack/,$(NH_LIST)) $(BUILD)/nethack/posixregex.o
+NH_OBJS  := $(addprefix $(BUILD)/nethack/,$(NH_LIST)) $(BUILD)/nethack/posixregex.o \
+            $(BUILD)/nethack/tile.o
 LUA_OBJS := $(addprefix $(BUILD)/lua/,$(addsuffix .o,$(LUA_LIST)))
 ZLIB_OBJS := $(addprefix $(BUILD)/zlib/,$(addsuffix .o,$(ZLIB_LIST)))
 POCKET_SRCS := src/pocket-main.c src/pocket-sys.c src/win-pocket.c \
@@ -107,9 +111,50 @@ $(BUILD)/host/%.o: $(NHSRC)/%.c $(BUILD)/include/nhlua.h
 	@mkdir -p $(dir $@)
 	@echo "  HOSTCC  $<"
 	@$(HOST_CC) -O1 -w -DCROSSCOMPILE $(NH_INC) -c -o $@ $<
+$(BUILD)/host/%.o: $(NH)/win/share/%.c $(BUILD)/include/nhlua.h
+	@mkdir -p $(dir $@)
+	@echo "  HOSTCC  $<"
+	@$(HOST_CC) -O1 -w -DCROSSCOMPILE $(NH_INC) -I$(NH)/win/share -c -o $@ $<
+$(BUILD)/host/%.o: tools/%.c $(BUILD)/include/nhlua.h
+	@mkdir -p $(dir $@)
+	@echo "  HOSTCC  $<"
+	@$(HOST_CC) -O1 -w -DCROSSCOMPILE $(NH_INC) -I$(NH)/win/share -c -o $@ $<
 
 $(MAKEDEFS): $(HOST_OBJS)
 	$(HOST_CC) -o $@ $^
+
+# --- tiles ------------------------------------------------------------------
+#
+# NetHack's own 16x16 tiles (win/share/*.txt, part of NetHack, under the
+# NGPL). NetHack's tilemap writes tile.c, the tile number of every glyph;
+# tiledump (ours) writes the pixels in that order with NetHack's tile
+# reader, as tile2bmp does, statues included; mktiles.py packs them into
+# /lib/tiles. Both tools run on the build machine.
+TILEGEN   := $(BUILD)/tilegen
+TILE_TXT  := $(addprefix $(NH)/win/share/,monsters.txt objects.txt other.txt)
+TILE_HOST := $(addprefix $(BUILD)/host/,objects.o monst.o drawing.o \
+             hacklib.o alloc.o panic.o)
+
+$(BUILD)/host/tilemap: $(BUILD)/host/tilemap.o $(TILE_HOST)
+	$(HOST_CC) -o $@ $^
+$(BUILD)/host/tiledump: $(BUILD)/host/tiledump.o $(BUILD)/host/tiletext.o \
+                        $(BUILD)/host/tiletxt.o $(TILE_HOST)
+	$(HOST_CC) -o $@ $^
+
+# tilemap writes ../src/tile.c and a listing, relative to where it runs.
+$(TILEGEN)/src/tile.c: $(BUILD)/host/tilemap
+	@mkdir -p $(TILEGEN)/util $(TILEGEN)/src
+	cd $(TILEGEN)/util && ../../host/tilemap
+$(TILEGEN)/tiles.rgb: $(BUILD)/host/tiledump $(TILE_TXT)
+	@mkdir -p $(TILEGEN)
+	$(BUILD)/host/tiledump $(TILE_TXT) $@
+$(TILEGEN)/tiles: tools/mktiles.py $(TILEGEN)/tiles.rgb
+	python3 -I tools/mktiles.py $(TILEGEN)/tiles.rgb $@
+
+$(BUILD)/nethack/tile.o: $(TILEGEN)/src/tile.c $(BUILD)/include/nhlua.h
+	@mkdir -p $(dir $@)
+	@echo "  CC  $<"
+	@$(CC) $(NH_CFLAGS) -c -o $@ $<
 
 # The game's data directory, as it appears under /lib on the Pocket.
 GEN      := $(BUILD)/gen
@@ -129,9 +174,10 @@ $(GEN)/stamp: $(MAKEDEFS) $(NH_DAT_IN)
 DAT_FILES := help hh cmdhelp keyhelp history opthelp optmenu usagehlp \
              wizhelp tribute license symbols $(MD_OUT)
 
-$(LIBDIR)/stamp: $(GEN)/stamp $(wildcard pkg/lib/*)
+$(LIBDIR)/stamp: $(GEN)/stamp $(TILEGEN)/tiles $(wildcard pkg/lib/*)
 	@rm -rf $(LIBDIR) && mkdir -p $(LIBDIR)
 	@cp $(addprefix $(GEN)/dat/,$(DAT_FILES)) $(GEN)/dat/*.lua $(LIBDIR)/
+	@cp $(TILEGEN)/tiles $(LIBDIR)/
 	@cp pkg/lib/* $(LIBDIR)/
 	@touch $@
 
@@ -239,7 +285,7 @@ OF_SRCS   := src/pocket-main.c src/pocket-sys.c src/win-pocket.c \
              src/gesture.c src/vfs.c src/hal-ofos.c \
              src/fonts/font_4x8.c src/fonts/font_6x8.c src/fonts/font_11x16.c
 OF_OBJS   := $(addprefix $(OF_DIR)/nethack/,$(NH_LIST)) \
-             $(OF_DIR)/nethack/posixregex.o \
+             $(OF_DIR)/nethack/posixregex.o $(OF_DIR)/nethack/tile.o \
              $(addprefix $(OF_DIR)/lua/,$(addsuffix .o,$(LUA_LIST))) \
              $(addprefix $(OF_DIR)/zlib/,$(addsuffix .o,$(ZLIB_LIST))) \
              $(patsubst src/%.c,$(OF_DIR)/pocket/%.o,$(OF_SRCS)) \
@@ -261,6 +307,11 @@ $(OF_DIR)/nethack/%.o: $(NHSRC)/%.c $(BUILD)/include/nhlua.h
 	@$(RV_CC) $(OF_NH_CFLAGS) $(OF_EXTRA) -c -o $@ $<
 
 $(OF_DIR)/nethack/%.o: $(NH)/sys/share/%.c $(BUILD)/include/nhlua.h
+	@mkdir -p $(dir $@)
+	@echo "  OF  $<"
+	@$(RV_CC) $(OF_NH_CFLAGS) -c -o $@ $<
+
+$(OF_DIR)/nethack/tile.o: $(TILEGEN)/src/tile.c $(BUILD)/include/nhlua.h
 	@mkdir -p $(dir $@)
 	@echo "  OF  $<"
 	@$(RV_CC) $(OF_NH_CFLAGS) -c -o $@ $<
@@ -320,13 +371,19 @@ OF_SUBST    := -e 's/{{APP}}/pocketnethack/g' -e 's/{{NAME}}/NetHack/g' \
 # (the NGPL), Lua's, zlib's, the SDK's and musl's.
 OF_LICDIR := $(OF_COMMON)/licenses
 
-ofos: $(OF_ELF) $(BUILD)/game.pak pkg/openfpgaos/instance.json
-	@mkdir -p $(OF_COREDIR) $(OF_COMMON) $(OF_SD)/Platforms \
+ofos: $(OF_ELF) $(BUILD)/game.pak pkg/openfpgaos/instance.json \
+      tools/mkimages.py src/fonts/font_6x8.c
+	@mkdir -p $(OF_COREDIR) $(OF_COMMON) $(OF_SD)/Platforms/_images \
 		$(OF_SD)/Assets/$(OF_PLATFORM)/$(OF_CORE_ID) $(OF_LICDIR)
 	@for j in core data video audio input interact variants; do \
 		sed $(OF_SUBST) $(OF_TMPL)/$$j.json > $(OF_COREDIR)/$$j.json; done
 	@sed $(OF_SUBST) $(OF_TMPL)/platform.json \
 		> $(OF_SD)/Platforms/$(OF_PLATFORM).json
+	@# The library image (the title) and the core's icon (a shield).
+	python3 -I tools/mkimages.py platform src/fonts/font_6x8.c \
+		$(OF_SD)/Platforms/_images/$(OF_PLATFORM).bin
+	python3 -I tools/mkimages.py icon src/fonts/font_6x8.c \
+		$(OF_COREDIR)/icon.bin
 	cp $(OF_RT)/$(OF_VARIANT).rbf_r $(OF_RT)/loader.bin $(OF_COREDIR)/
 	cp $(OF_RT)/os.bin $(OF_COMMON)/
 	@# The card gets the ELF without symbols or debug info; the loaded
