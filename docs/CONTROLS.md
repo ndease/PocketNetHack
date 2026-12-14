@@ -28,7 +28,7 @@ everywhere: **A** does it, **B** backs out.
 | L + D-pad | Fight in that direction (`F`), even what you can't see |
 | L + A | Pick up (`,`) |
 | L + B | Drop (`d`) |
-| L + X | Message history (`^P`) |
+| L + X | **Travel** (`_`): pick a spot and walk there by the shortest known way. Start jumps the cursor to the down stairs. |
 | L + Y | Equipment in use (`*`) |
 | L + R | Repeat the last command (`^A`) |
 
@@ -41,6 +41,7 @@ everywhere: **A** does it, **B** backs out.
 | R / L | Next / previous monster |
 | X | Next object |
 | Y | Back to yourself |
+| Start | Jump to the down stairs (`>`), when you have seen them |
 | B | Cancel |
 | Select | Type any key NetHack accepts here |
 
@@ -90,6 +91,22 @@ your last name filled in, so Start keeps it.
 
 **X → Save and quit** saves and ends the session; the next start goes
 straight back to the game. You can also just switch the Pocket off when
-you are on the map. After 5 seconds without input the game keeps a
-checkpoint, and the next start rebuilds the game from it, losing at most
-the moves since then.
+you are on the map. The game keeps a checkpoint on every change of level
+and after 5 seconds without input, and the next start rebuilds the game
+from it, losing at most the moves since then.
+
+## The status line
+
+HP turns yellow below two thirds, orange below a third, and red when it
+is dangerously low. Hunger and burden are yellow, orange or red by
+severity. Conditions are coloured by danger: deadly ones (Stone, Slime,
+Strngl, FoodPois, TermIll) red, Stun, Conf, Blind and Deaf yellow,
+Hallu magenta, and Lev, Fly and Ride cyan. Your own `hilite_status`
+rules (in the `O` options) take priority over these colours.
+
+## Options and the tutorial
+
+NetHack offers its tutorial at the first new game on the card only. Your
+options are read from a settings file kept with your save. To keep
+changes made in the `O` menu, run **Start → saveoptions** (NetHack calls
+this command experimental).

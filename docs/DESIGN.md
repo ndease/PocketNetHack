@@ -69,7 +69,11 @@ The screen is an 80x29 grid of 4x8 cells (the same 4x8 font as
 PocketAngband):
 
 * rows 0–20: the map (NetHack's 80x21);
-* rows 21–22: the two status lines;
+* rows 21–22: the two status lines. The port declares `WC2_FLUSH_STATUS`
+  and `WC2_HILITE_STATUS`, so NetHack sends each field with the colour of
+  the player's `hilite_status` rules; `genl_status_update()` lays the
+  lines out, then the port colours HP (by its share of the maximum),
+  hunger, encumbrance and conditions, where no rule gave a colour;
 * rows 23–28: the message log (six lines; `--More--` when more arrive
   in one turn);
 * the bottom 8 pixels: the hint bar.
@@ -89,10 +93,13 @@ packed into `pocketnethack.pak` (about 1.5 MB) and mounted read-only at
 
 * **Save and quit** writes NetHack's normal save file, which zlib
   compresses: 14 KB on the first level.
-* **Checkpoint**: after 5 s without input at the command prompt, the
-  port calls NetHack's `save_currentstate()`. That writes the current
-  level and the game state, as NetHack's INSURANCE option does. It then
-  commits `/user`.
+* **Checkpoint**: NetHack's `save_currentstate()` writes the current
+  level and the game state (its INSURANCE option). NetHack calls it on
+  every level change; the port also calls it after 5 s without input at
+  the command prompt. Whenever NetHack waits for a key and `/user` has
+  changed, `wait_key()` commits it, so a level change reaches the card
+  straight away (checked: a kill 2 s after leaving the tutorial resumed
+  on the new level).
 * **Recovery**: on the next start, `getlock()` finds the lock file and
   runs `recover_savefile()`. That rebuilds a normal save from the level
   files, which then restores.
@@ -104,6 +111,11 @@ packed into `pocketnethack.pak` (about 1.5 MB) and mounted read-only at
   earlier builds) still loads.
 * `/user/lastname` keeps the character's name, so later starts skip the
   name prompt and resume.
+* `/user/.nethackrc` holds the player's options: `HOME` is set to `/user`
+  so NetHack reads it at each start, and `#saveoptions` writes it. After
+  the first new game the port appends `OPTIONS=!tutorial` (unless the
+  file already sets the tutorial option), so the tutorial is offered
+  once per card.
 * `record`, `logfile` and `xlogfile` (the high scores and game logs) are
   created empty in `/user` at the first start, as Unix NetHack's install
   does; NetHack only appends to them. Their `fcntl()` record locks go to
@@ -177,14 +189,13 @@ Program in disorder" once. Play continues; we keep NetHack unpatched.
    generation and vision are the likely costs), heap use, and save size
    over a long game. PocketAngband needed LTO and `-DNDEBUG`, which the
    build already uses.
-2. **Tutorial**: NetHack 5.0 offers its tutorial by default. Check that
-   its text-heavy messages read well, or set the option off in a default
-   config.
+2. **Tutorial**: check that its text-heavy messages read well on the
+   Pocket's screen.
 3. **Adaptive quick menu**, as in PocketAngband: healing, escape items
    and food first when hurt, in danger or hungry.
 4. **Tiles**: a 16x16 tileset needs a source with redistributable terms.
    NetHack's own tiles are NGPL, which works.
 5. **Library image and core icon** for the Pocket's menus (PocketAngband
    draws its own in `tools/mkimages.py`).
-6. **Options menu** (`O`) usability and a `~/.nethackrc` equivalent in
-   `/user`.
+6. **Options menu** (`O`) usability with the Pocket's buttons.
+7. **Jump to a menu item by its letter**, without the keyboard.

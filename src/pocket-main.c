@@ -250,6 +250,53 @@ static void make_score_files(void)
 	}
 }
 
+/*
+ * The player's options: NetHack reads $HOME/.nethackrc at each start, so
+ * HOME is the persistent USER_ROOT. #saveoptions writes the current
+ * options there.
+ */
+#define RC_FILE USER_ROOT "/.nethackrc"
+
+static void make_rc_file(void)
+{
+	struct vfs_stat st;
+	FILE *f;
+
+	if (!vfs_stat(RC_FILE, &st) || !(f = vfs_fopen(RC_FILE, "w")))
+		return;
+	fputs("# PocketNetHack options, read at each start.\n"
+	      "# #saveoptions (Start, then saveoptions) writes the current\n"
+	      "# options here.\n", f);
+	fclose(f);
+}
+
+/* Does the options file set the tutorial option either way? */
+static boolean rc_sets_tutorial(void)
+{
+	FILE *f = vfs_fopen(RC_FILE, "r");
+	char line[BUFSZ];
+	boolean found = FALSE;
+
+	if (!f)
+		return FALSE;
+	while (!found && fgets(line, sizeof line, f))
+		found = *line != '#' && strstri(line, "tutorial") != 0;
+	fclose(f);
+	return found;
+}
+
+/* NetHack offers its tutorial at every new game unless the options file
+ * decides; on the Pocket the question comes once, with the first game. */
+static void tutorial_asked(void)
+{
+	FILE *f;
+
+	if (rc_sets_tutorial() || !(f = vfs_fopen(RC_FILE, "a")))
+		return;
+	fputs("OPTIONS=!tutorial\n", f);
+	fclose(f);
+}
+
 int main(int argc, char *argv[])
 {
 	static boolean storage_ready, game_ended;
@@ -276,6 +323,9 @@ int main(int argc, char *argv[])
 	if (!storage_ready) {
 		init_storage();
 		make_score_files();
+		make_rc_file();
+		setenv("HOME", USER_ROOT, 1);
+		unsetenv("NETHACKOPTIONS");   /* the simulator's environment */
 		storage_ready = TRUE;
 	}
 	set_prefixes();
@@ -310,6 +360,7 @@ int main(int argc, char *argv[])
 	if (!resuming) {
 		player_selection();
 		newgame();
+		tutorial_asked();
 	}
 	save_last_name();
 

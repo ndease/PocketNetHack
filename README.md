@@ -26,9 +26,9 @@ on-screen keyboard to type a key directly. The full reference is in
   starting it again resumes from the idle checkpoint.
 * ✅ Plays in the **desktop simulator** (SDL2, macOS/Linux): character
   creation, the tutorial, the map at three zoom levels, menus, prompts,
-  targeting, and saving.
-* ✅ Saves: Save and quit, plus a checkpoint after 5 seconds idle at the
-  map. After a power-off the game recovers from the checkpoint on the
+  targeting, travel, a coloured status line, and saving.
+* ✅ Saves: Save and quit, plus a checkpoint on every level change and
+  after 5 seconds idle at the map. After a power-off the game recovers from the checkpoint on the
   next start, without asking. The save is zlib-compressed (13 KB for a new
   game; the Pocket's save slot holds 256 KB).
 * ✅ `make ofos` builds a complete SD card tree for the Pocket.

@@ -121,6 +121,11 @@ static int map_curx, map_cury;   /* map cursor (getpos), from curs() */
 static int view_x, view_y;       /* where the view is centred (cliparound) */
 
 static char status_lines[STATUS_ROWS][COLNO + 1];
+/* Colour of each status cell (an index into palette; NO_COLOR = text). */
+static uint8_t status_clr[STATUS_ROWS][COLNO + 1];
+/* Each field's colour from NetHack's hilite rules, and HP as a percent. */
+static int status_fld_clr[MAXBLSTATS];
+static int status_hp_pct = 100;
 
 /* The message log: the last LOG_KEEP lines, `log_new` of them not yet
  * acknowledged by a key press. */
@@ -349,8 +354,18 @@ static void draw_status_and_log(void)
 {
 	int i, first;
 
-	for (i = 0; i < STATUS_ROWS; i++)
-		text_at(0, STATUS_ROW0 + i, status_lines[i], c_text);
+	for (i = 0; i < STATUS_ROWS; i++) {
+		const char *s = status_lines[i];
+		int col;
+
+		for (col = 0; s[col] && col < TERM_COLS; col++) {
+			char one[2] = { s[col], '\0' };
+			int clr = status_clr[i][col];
+
+			text_at(col, STATUS_ROW0 + i, one,
+			        clr == NO_COLOR ? c_text : palette[clr]);
+		}
+	}
 	fill(0, LOG_ROW0 * CELL_H, POCKET_FB_W, 1, c_hint_bg);
 
 	first = log_count - LOG_ROWS;
@@ -402,7 +417,7 @@ static const char *hint_text(void)
 	switch (cur_ctx) {
 	case CTX_COMMAND:
 		if (held & PB_L)
-			return "L+  +:Fight A:Pick up B:Drop X:Msgs Y:Equipment R:Repeat";
+			return "L+  +:Fight A:Pick up B:Drop X:Travel Y:Equipment R:Repeat";
 		if (held & PB_B)
 			return "B+  +:Rush";
 		Snprintf(buf, sizeof buf,
@@ -410,7 +425,7 @@ static const char *hint_text(void)
 		         smart_label());
 		return buf;
 	case CTX_GETPOS:
-		return "+:Move B+:Far A:Pick B:Cancel R/L:Next/prev monster Y:Self";
+		return "+:Move B+:Far A:Pick B:Cancel R/L:Monster X:Object Y:Self St:Stairs";
 	case CTX_DIR:
 		return "+:Direction A:Self X:Up Y:Down B:Cancel";
 	case CTX_CHOICE:
@@ -543,7 +558,7 @@ static void handle_gesture(const struct pk_gesture *g)
 			switch (g->button) {
 			case PB_A: queue_key(','); break;
 			case PB_B: queue_key('d'); break;
-			case PB_X: queue_key(C('p')); break;
+			case PB_X: queue_key('_'); break;   /* travel */
 			case PB_Y: queue_key('*'); break;
 			case PB_R: queue_key(C('a')); break;
 			}
@@ -575,6 +590,9 @@ static void handle_gesture(const struct pk_gesture *g)
 		case PB_L: queue_key(gc.Cmd.spkeys[NHKF_GETPOS_MON_PREV]); break;
 		case PB_Y: queue_key(gc.Cmd.spkeys[NHKF_GETPOS_SELF]); break;
 		case PB_X: queue_key(gc.Cmd.spkeys[NHKF_GETPOS_OBJ_NEXT]); break;
+		/* A map symbol moves the cursor to the next one shown: here the
+		 * down stairs, the usual place to travel to. */
+		case PB_START: queue_key('>'); break;
 		case PB_SELECT: keyboard_char(); break;
 		}
 		return;
@@ -1141,6 +1159,10 @@ static void pocket_init_nhwindows(int *argcp, char **argv)
 		}
 	memset(map, 0, sizeof map);
 	memset(status_lines, 0, sizeof status_lines);
+	memset(status_clr, NO_COLOR, sizeof status_clr);
+	for (i = 0; i < MAXBLSTATS; i++)
+		status_fld_clr[i] = NO_COLOR;
+	status_hp_pct = 100;
 	log_count = log_new = 0;
 	keyq_len = 0;
 	checkpoint_moves = -1;
@@ -1671,11 +1693,120 @@ static win_request_info *pocket_ctrl_nhwindow(winid window, int request,
 	return (win_request_info *) 0;
 }
 
+/*
+ * The status lines: NetHack's generic code lays them out (genl_status_
+ * update, into the status window's two lines); we then colour the fields
+ * that warn of danger. A colour from the player's own hilite_status rules
+ * comes first; otherwise HP goes yellow, orange then red as it falls, and
+ * hunger, encumbrance and conditions take colours by how bad they are.
+ */
+extern char *status_vals[MAXBLSTATS];
+
+struct status_word {
+	const char *word;
+	int clr;
+};
+
+static const struct status_word status_words[] = {
+	/* hunger */
+	{ "Hungry", CLR_YELLOW }, { "Weak", CLR_ORANGE },
+	{ "Fainting", CLR_RED }, { "Fainted", CLR_RED },
+	/* encumbrance */
+	{ "Burdened", CLR_YELLOW }, { "Stressed", CLR_ORANGE },
+	{ "Strained", CLR_RED }, { "Overtaxed", CLR_RED },
+	{ "Overloaded", CLR_RED },
+	/* conditions: deadly, troublesome, then neutral */
+	{ "Stone", CLR_RED }, { "Slime", CLR_RED }, { "Strngl", CLR_RED },
+	{ "FoodPois", CLR_RED }, { "TermIll", CLR_RED },
+	{ "Stun", CLR_YELLOW }, { "Conf", CLR_YELLOW },
+	{ "Hallu", CLR_BRIGHT_MAGENTA }, { "Blind", CLR_YELLOW },
+	{ "Deaf", CLR_YELLOW },
+	{ "Lev", CLR_BRIGHT_CYAN }, { "Fly", CLR_BRIGHT_CYAN },
+	{ "Ride", CLR_BRIGHT_CYAN },
+};
+
+/* Colour the first whole-word 'word' on status line 'row'. */
+static void status_colour_word(int row, const char *word, int clr)
+{
+	const char *line = status_lines[row], *p = line;
+	size_t n = strlen(word);
+
+	while ((p = strstr(p, word)) != 0) {
+		if ((p == line || p[-1] == ' ')
+		    && (p[n] == '\0' || p[n] == ' ')) {
+			memset(&status_clr[row][p - line], clr, n);
+			return;
+		}
+		p += n;
+	}
+}
+
+/* Colour the HP field ("HP:12(20)") on line 'row', if it is there. */
+static void status_colour_hp(int row)
+{
+	const char *line = status_lines[row], *p = strstr(line, "HP:"), *e;
+	int clr = status_fld_clr[BL_HP];
+
+	if (!p)
+		return;
+	if (clr == NO_COLOR) {
+		/* NetHack's 'percent' is only filled in for hilite rules */
+		int hp = Upolyd ? u.mh : u.uhp, hpmax = Upolyd ? u.mhmax : u.uhpmax;
+
+		status_hp_pct = hpmax > 0 ? hp * 100 / hpmax : 100;
+		if (status_hp_pct < 15 || hp < 6)
+			clr = CLR_RED;
+		else if (status_hp_pct < 34)
+			clr = CLR_ORANGE;
+		else if (status_hp_pct < 67)
+			clr = CLR_YELLOW;
+		else
+			return;
+	}
+	e = strchr(p, ')');
+	e = e ? e + 1 : p + strcspn(p, " ");
+	memset(&status_clr[row][p - line], clr, e - p);
+}
+
+static void status_colour(void)
+{
+	int row;
+	size_t i;
+
+	memset(status_clr, NO_COLOR, sizeof status_clr);
+	for (row = 0; row < STATUS_ROWS; row++) {
+		status_colour_hp(row);
+		if (row == 0)
+			continue;   /* line 1 is name, characteristics, alignment */
+		for (i = 0; i < SIZE(status_words); i++) {
+			int clr = status_words[i].clr;
+
+			/* hunger and encumbrance: the player's rule, if any */
+			if (i < 9) {
+				int fld = i < 4 ? BL_HUNGER : BL_CAP;
+
+				if (status_fld_clr[fld] != NO_COLOR)
+					clr = status_fld_clr[fld];
+			}
+			status_colour_word(row, status_words[i].word, clr);
+		}
+	}
+}
+
 static void pocket_status_update(int fld, genericptr_t ptr, int chg,
                                  int percent, int color,
                                  unsigned long *colormasks)
 {
+	if (fld >= 0 && fld < MAXBLSTATS) {
+		/* the colour, without attributes; a rule with only attributes
+		 * (inverse, bold) leaves NO_COLOR */
+		status_fld_clr[fld] = color & 0xff;
+		if (status_fld_clr[fld] >= CLR_MAX)
+			status_fld_clr[fld] = NO_COLOR;
+	}
 	genl_status_update(fld, ptr, chg, percent, color, colormasks);
+	if (fld == BL_FLUSH || fld == BL_RESET)
+		status_colour();
 	frame_dirty = TRUE;
 }
 
@@ -1702,7 +1833,9 @@ void win_pocket_fatal(const char *msg)
 struct window_procs shim_procs = {
 	"pocket", wp_shim,
 	WC_COLOR | WC_HILITE_PET | WC_INVERSE,
-	0L,
+	/* status field by field (pocket_status_update), with the colours of
+	 * the player's hilite_status rules */
+	WC2_FLUSH_STATUS | WC2_HILITE_STATUS,
 	{ 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 }, /* has_color */
 	pocket_init_nhwindows, genl_player_selection, pocket_askname,
 	pocket_get_nh_event, pocket_exit_nhwindows, pocket_suspend_nhwindows,
