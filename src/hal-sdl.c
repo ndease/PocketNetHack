@@ -281,6 +281,16 @@ bool hal_save_commit(const void *data, size_t len)
 	FILE *f;
 	bool ok;
 
+	/* The Pocket's limit, so the simulator fails where the Pocket would;
+	 * POCKET_SAVE_MAX lowers it, to test what a player sees then. */
+	const char *max_env = getenv("POCKET_SAVE_MAX");
+	size_t max = max_env ? (size_t)strtoul(max_env, NULL, 10) : HAL_SAVE_MAX;
+
+	if (len > max) {
+		fprintf(stderr, "save image is %u bytes, over the %u byte slot\n",
+		        (unsigned)len, (unsigned)max);
+		return false;
+	}
 	snprintf(tmp, sizeof(tmp), "%s.tmp", save_file);
 	f = fopen(tmp, "wb");
 	if (!f) return false;

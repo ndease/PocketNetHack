@@ -95,6 +95,10 @@ you are on the map. The game keeps a checkpoint on every change of level
 and after 5 seconds without input, and the next start rebuilds the game
 from it, losing at most the moves since then.
 
+The Pocket keeps at most 256 KB of save, about 50 levels' worth. If a
+very long game outgrows it, a warning says so: the game goes on, but
+isn't saved any more.
+
 ## The status line
 
 HP turns yellow below two thirds, orange below a third, and red when it

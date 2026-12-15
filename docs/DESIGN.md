@@ -113,8 +113,13 @@ on-screen keyboard is a 13x5 grid.
 ## 4. Storage and saving
 
 The game data (NetHack's `dat` files, Lua level scripts, sysconf) is
-packed into `pocketnethack.pak` (about 1.5 MB) and mounted read-only at
+packed into `pocketnethack.pak` (about 2.1 MB, with the tiles) and mounted read-only at
 `/lib`. The save slot (256 KB) holds the persistent `/user` tree.
+A level is about 30 KB in the checkpoint, 4–5 KB compressed, so the slot
+holds about 50 levels. A save over the limit is refused (by both HALs,
+`HAL_SAVE_MAX`), and the port warns the player once; the previous save
+stays on the card. Spreading `/user` over a second save slot would lift
+the limit (roadmap).
 
 * **Save and quit** writes NetHack's normal save file, which zlib
   compresses: 14 KB on the first level.
@@ -223,13 +228,14 @@ Program in disorder" once. Play continues; we keep NetHack unpatched.
    suggests actions, never items: most NetHack items are unidentified,
    so the port can't tell a healing potion from a harmful one. The
    location actions follow NetHack's own `herecmdmenu`.
-4. **Tiles**: done, NetHack's own (§3). Unmeasured on the Pocket: how
-   long the first tile zoom takes to load, and drawing speed at 16x16.
+4. **Tiles**: done, NetHack's own (§3), and checked on the Pocket.
 5. **Library image and core icon**: done. `tools/mkimages.py` draws
    them for `make ofos`, in the format PocketAngband's tool found: the
    title "NetHack" in the port's 6x8 font at 8x, over a faint dungeon
    map in the same font (`Platforms/_images/nethack.bin`, 521x165), and
    a shield with an `@` cut out of it (`icon.bin`, 36x36, an 18x18 grid
-   at 2x2). Not yet seen on the Pocket.
+   at 2x2). Checked on the Pocket.
 6. **Options menu** (`O`) usability with the Pocket's buttons.
 7. **Jump to a menu item by its letter**, without the keyboard.
+8. **Saves over 256 KB**: spread the save over two of the core's save
+   slots, for very long games (§4).

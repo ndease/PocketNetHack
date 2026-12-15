@@ -30,7 +30,7 @@
 #define GAME_DATA_FILE "pocketnethack.pak"
 #define SAVE_FILE      "pocketnethack.sav"
 #define GAME_DATA_MAX  (8u << 20)
-#define SAVE_MAX       (256u << 10)   /* one SDK save slot */
+#define SAVE_MAX       HAL_SAVE_MAX   /* one SDK save slot */
 
 /* Frames shown so far. The SDK's qsim simulator reads it by name
  * (frame_symbol) to know when to take a screenshot. */

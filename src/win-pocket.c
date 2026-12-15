@@ -820,12 +820,47 @@ static struct pk_gesture wait_gesture(void)
 }
 
 /* Wait for a key for NetHack in context `c`. */
+/*
+ * Saving to the card failed: the save has outgrown the slot (HAL_SAVE_MAX).
+ * The game goes on, but nothing more is kept, so the player is told, once,
+ * and again only after saving had worked in between.
+ */
+static enum { SAVE_OK, SAVE_FAILED, SAVE_WARNED, SAVE_RECOVERED } save_state;
+
+void win_pocket_save_status(int ok)
+{
+	if (!ok && save_state != SAVE_WARNED)
+		save_state = SAVE_FAILED;
+	else if (ok && save_state == SAVE_WARNED)
+		save_state = SAVE_RECOVERED;
+	else if (ok)
+		save_state = SAVE_OK;
+}
+
+static void show_save_status(void)
+{
+	if (!iflags.window_inited)
+		return;
+	if (save_state == SAVE_FAILED) {
+		save_state = SAVE_WARNED;
+		log_message("Warning: this game has grown too big for the Pocket's "
+		            "save slot. It is no longer being saved: progress "
+		            "since the last save is lost when the Pocket is "
+		            "switched off.");
+		more_prompt();
+	} else if (save_state == SAVE_RECOVERED) {
+		save_state = SAVE_OK;
+		log_message("The game is being saved again.");
+	}
+}
+
 static int wait_key(enum ctx c)
 {
 	struct pk_gesture g[8];
 
 	set_ctx(c);
 	pocket_persist();
+	show_save_status();
 	last_input_ms = hal_ticks_ms();
 	while (!keyq_len) {
 		uint32_t now, held_before = rec.prev;
@@ -851,6 +886,7 @@ static int wait_key(enum ctx c)
 			checkpoint_moves = svm.moves;
 			save_currentstate();
 			pocket_persist();
+			show_save_status();
 		}
 		if (!keyq_len)
 			hal_sleep_ms(8);

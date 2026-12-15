@@ -29,16 +29,26 @@ directly. The full reference is in
   starting it again resumes from the idle checkpoint.
 * ✅ Plays in the **desktop simulator** (SDL2, macOS/Linux): character
   creation, the tutorial, the map in letters or tiles at five zoom
-  levels, menus, prompts,
-  targeting, travel, a coloured status line, and saving.
+  levels, menus, prompts, targeting, travel, a coloured status line, and
+  saving.
 * ✅ Saves: Save and quit, plus a checkpoint on every level change and
-  after 5 seconds idle at the map. After a power-off the game recovers from the checkpoint on the
-  next start, without asking. The save is zlib-compressed (13 KB for a new
-  game; the Pocket's save slot holds 256 KB).
-* ✅ `make ofos` builds a complete SD card tree for the Pocket.
+  after 5 seconds idle at the map. After a power-off the game recovers
+  from the checkpoint on the next start, without asking. The save is
+  zlib-compressed (11 KB after two levels).
+* ✅ `make ofos` builds a complete SD card tree for the Pocket, and
+  `make release` a zip of it.
 * Not yet measured on the Pocket: turn speed on busy levels, and memory
-  and save size over a long game. What comes next is in
+  over a long game. What comes next is in
   [docs/DESIGN.md §7](docs/DESIGN.md#7-roadmap).
+
+### Known limit: very long games
+
+The Pocket's save slot holds 256 KB. Every level visited stays in the
+save, at about 4–5 KB each compressed, so a game fits roughly 50 levels.
+Most games end well before that, but a deep game (the Mines, Sokoban,
+the Quest and Gehennom) can visit more. If a save no longer fits, the
+game says so on screen. It goes on, but nothing more is saved, so
+progress since the last save is lost when the Pocket is switched off.
 
 ## Build and run the simulator
 
@@ -98,7 +108,9 @@ The script format has one step per line:
 
 Other variables: `POCKET_DATA` (game data archive, default
 `build/game.pak`), `POCKET_SAVE` (save image, default `run/save.pak`) and
-`POCKET_LOG=1` (echo the game's messages to stderr).
+`POCKET_LOG=1` (echo the game's messages to stderr) and
+`POCKET_SAVE_MAX` (a lower save size limit in bytes, to see what happens
+when a save outgrows the Pocket's 256 KB slot).
 
 ## Building for the Pocket
 
@@ -135,7 +147,9 @@ Assets/nethack/common/               os.bin (kernel), pocketnethack.elf,
                                      pocketnethack.pak (game data),
                                      licenses/ (all licence notices)
 Assets/nethack/ndease.nethack/NetHack.json   which file goes in which slot
+Cores/ndease.nethack/icon.bin        the core's icon (a shield)
 Platforms/nethack.json
+Platforms/_images/nethack.bin        the library image (the title)
 ```
 
 The save goes to the core's first save slot (`pocketnethack.sav`, at most

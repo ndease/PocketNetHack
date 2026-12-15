@@ -81,7 +81,11 @@ const void *hal_game_data(size_t *len);
  * (in particular, hal_save_commit must not write over it). */
 const void *hal_save_data(size_t *len);
 
-/* Store a new save image (saves, scores, prefs). False if it failed. */
+/* The largest save image: one openfpgaOS save slot (data.json). */
+#define HAL_SAVE_MAX (256u << 10)
+
+/* Store a new save image (saves, scores, prefs). False if it failed,
+ * including when it is over HAL_SAVE_MAX. */
 bool hal_save_commit(const void *data, size_t len);
 
 static inline uint16_t rgb565(uint8_t r, uint8_t g, uint8_t b)

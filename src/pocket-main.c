@@ -86,6 +86,7 @@ void pocket_persist(void)
 	free(outer);
 	free(z);
 	free(image);
+	win_pocket_save_status(TRUE);
 	return;
 
 fail:
@@ -93,6 +94,8 @@ fail:
 	free(outer);
 	free(z);
 	free(image);
+	/* The player must know: the game would carry on as if saved. */
+	win_pocket_save_status(FALSE);
 }
 
 /* Mount the save slot's image at USER_ROOT. The uncompressed image stays
