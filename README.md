@@ -41,13 +41,16 @@ directly. The full reference is in
   over a long game. What comes next is in
   [docs/DESIGN.md §7](docs/DESIGN.md#7-roadmap).
 
-### Known limit: very long games
+### The save limit
 
-The Pocket's save slot holds 256 KB. Every level visited stays in the
-save, at about 4–5 KB each compressed, so a game fits roughly 50 levels.
-Most games end well before that, but a deep game (the Mines, Sokoban,
-the Quest and Gehennom) can visit more. If a save no longer fits, the
-game says so on screen. It goes on, but nothing more is saved, so
+The Pocket's save slot holds 256 KB, and every level visited stays in
+the save until you enter the Elemental Planes, when NetHack drops them.
+Measured in the simulator, a save with every level of every branch
+(about 70, freshly made) is 157 KB, about 2 KB a level, plus a few KB
+for the Quest. That leaves about 90 KB for what a long game adds: items
+left lying around, dug tunnels, a full inventory. A full game should
+fit, but that isn't proven by playing one. If a save ever doesn't fit,
+the game says so on screen. It goes on, but nothing more is saved, so
 progress since the last save is lost when the Pocket is switched off.
 
 ## Build and run the simulator

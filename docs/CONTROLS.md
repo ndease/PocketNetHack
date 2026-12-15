@@ -95,9 +95,9 @@ you are on the map. The game keeps a checkpoint on every change of level
 and after 5 seconds without input, and the next start rebuilds the game
 from it, losing at most the moves since then.
 
-The Pocket keeps at most 256 KB of save, about 50 levels' worth. If a
-very long game outgrows it, a warning says so: the game goes on, but
-isn't saved any more.
+The Pocket keeps at most 256 KB of save. A whole dungeon measured about
+160 KB, so a full game should fit. If one ever outgrows it, a warning
+says so: the game goes on, but isn't saved any more.
 
 ## The status line
 

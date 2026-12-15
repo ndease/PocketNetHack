@@ -115,11 +115,17 @@ on-screen keyboard is a 13x5 grid.
 The game data (NetHack's `dat` files, Lua level scripts, sysconf) is
 packed into `pocketnethack.pak` (about 2.1 MB, with the tiles) and mounted read-only at
 `/lib`. The save slot (256 KB) holds the persistent `/user` tree.
-A level is about 30 KB in the checkpoint, 4–5 KB compressed, so the slot
-holds about 50 levels. A save over the limit is refused (by both HALs,
-`HAL_SAVE_MAX`), and the port warns the player once; the previous save
-stays on the card. Spreading `/user` over a second save slot would lift
-the limit (roadmap).
+A level is about 30 KB in the checkpoint, about 2 KB once the whole
+`/user` image is compressed. Measured in the simulator (a temporary hook
+calling `goto_level()` on every level of every branch but the Planes,
+with a checkpoint after each): the save grows from 9 KB on level 1 to
+157 KB with all 70 levels. The Quest's levels weren't reached that way;
+they would add a few KB. Entering the Planes deletes every earlier level
+(`goto_level`, `cant_go_back`), so that is the peak. Real games add
+dropped items, monsters and dug rock, which this didn't. A save over the
+limit is refused (by both HALs, `HAL_SAVE_MAX`), and the port warns the
+player once; the previous save stays on the card. Spreading `/user` over
+a second save slot would lift the limit (roadmap).
 
 * **Save and quit** writes NetHack's normal save file, which zlib
   compresses: 14 KB on the first level.
@@ -237,5 +243,6 @@ Program in disorder" once. Play continues; we keep NetHack unpatched.
    at 2x2). Checked on the Pocket.
 6. **Options menu** (`O`) usability with the Pocket's buttons.
 7. **Jump to a menu item by its letter**, without the keyboard.
-8. **Saves over 256 KB**: spread the save over two of the core's save
-   slots, for very long games (§4).
+8. **Saves over 256 KB**: measure the save in a real deep game; if it
+   comes near the limit, spread it over two of the core's save slots
+   (§4).
